@@ -141,7 +141,12 @@ export default function FloatingVideoTile({
         {participant.isCamOn ? (
           (isSelf || participant.stream) ? (
             <video
-              ref={videoRef}
+              ref={(el) => { 
+                videoRef.current = el; 
+                if (el && participant.stream && el.srcObject !== participant.stream) {
+                  el.srcObject = participant.stream;
+                }
+              }}
               autoPlay
               playsInline
               muted={isSelf}

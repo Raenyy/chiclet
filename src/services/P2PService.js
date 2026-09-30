@@ -32,14 +32,8 @@ class P2PService {
 
     let finalId = customRoomCode;
     if (!finalId) {
-      const savedCode = localStorage.getItem('chiclet_my_persistent_peer_id');
-      if (savedCode) {
-        finalId = savedCode;
-      } else {
-        const randNum = Math.floor(1000 + Math.random() * 9000);
-        finalId = `chic_${sanitizedName}_${randNum}`;
-        localStorage.setItem('chiclet_my_persistent_peer_id', finalId);
-      }
+      const randNum = Math.floor(1000 + Math.random() * 9000);
+      finalId = `chic_${sanitizedName}_${randNum}`;
     }
 
     return new Promise((resolve, reject) => {
@@ -280,6 +274,14 @@ class P2PService {
   broadcast(payload) {
     this.connections.forEach((conn) => {
       this.sendToConn(conn, payload);
+    });
+  }
+
+  broadcastTyping(isTyping) {
+    this.broadcast({
+      type: 'TYPING_STATUS',
+      username: this.username,
+      isTyping
     });
   }
 

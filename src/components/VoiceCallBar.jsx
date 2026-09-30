@@ -105,7 +105,11 @@ export default function VoiceCallBar({ user, onEndCall, onSwitchToVideo, onMinim
       {/* Butonlar satırı — Kesinlikle alt satıra kaymaz, tek sırada kompakt ve şık */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', flexWrap: 'nowrap' }}>
         {/* Mikrofon */}
-        <button onClick={() => setIsMuted(!isMuted)} title={isMuted ? 'Mikrofonu Aç' : 'Kapat'}
+        <button onClick={() => {
+          const next = !isMuted;
+          setIsMuted(next);
+          try { p2pService.broadcast({ type: 'MUTE_STATUS', username: user || 'Arkadaş', isMuted: next }); } catch (_) {}
+        }} title={isMuted ? 'Mikrofonu Aç' : 'Kapat'}
           style={{ ...pillBtn(isMuted), flex: 1, padding: '4px 4px', fontSize: 10 }}
           onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 3px 6px rgba(0,0,0,0.15)'; }}
           onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = ''; }}>

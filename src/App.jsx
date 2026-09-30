@@ -11,30 +11,43 @@ try { ipcRenderer = window.require('electron').ipcRenderer; } catch (_) {}
 function initMousePassthrough() {
   if (!ipcRenderer) return;
 
+  // Başlangıçta pencere tamamen click-through.
+  // { forward: true } ile Electron mouse olaylarını yine pencereye gönderir
+  // ama DWM'e "bu pencere tıklanamaz" der. Böylece arka plan uygulamaları etkilenmez.
   let isIgnoring = true;
   ipcRenderer.send('set-ignore-mouse', true);
 
+  // Son bilinen durum — yalnızca değiştiğinde IPC gönderilir
+  let pendingState = null;   // null = güncelleme yok, true/false = gönderilecek değer
+  let rafId = null;
+
+  const flushState = () => {
+    rafId = null;
+    if (pendingState === null) return;
+    const wantIgnore = pendingState;
+    pendingState = null;
+    if (wantIgnore === isIgnoring) return;  // zaten bu durumdayız — IPC yok
+    isIgnoring = wantIgnore;
+    ipcRenderer.send('set-ignore-mouse', wantIgnore);
+  };
+
+  const scheduleFlush = (newIgnore) => {
+    pendingState = newIgnore;
+    if (rafId === null) {
+      rafId = requestAnimationFrame(flushState);
+    }
+  };
+
   const checkMouse = (x, y) => {
     if (window.__isDragging) return;
-
     const el = document.elementFromPoint(x, y);
     const overChiclet = !!(el && el.closest('[data-chiclet]'));
-
-    if (overChiclet && isIgnoring) {
-      isIgnoring = false;
-      ipcRenderer.send('set-ignore-mouse', false);
-    } else if (!overChiclet && !isIgnoring) {
-      isIgnoring = true;
-      ipcRenderer.send('set-ignore-mouse', true);
-    }
+    scheduleFlush(!overChiclet);
   };
 
   window.__startDrag = () => {
     window.__isDragging = true;
-    if (isIgnoring) {
-      isIgnoring = false;
-      ipcRenderer.send('set-ignore-mouse', false);
-    }
+    scheduleFlush(false);  // sürükleme sırasında tıklanabilir
   };
 
   window.__endDrag = () => {
@@ -44,7 +57,14 @@ function initMousePassthrough() {
     }, 30);
   };
 
+  // Throttle: 150ms — DWM compositor'a nefes aldırır
+  let lastCall = 0;
+  const THROTTLE_MS = 150;
+
   window.addEventListener('mousemove', (e) => {
+    const now = Date.now();
+    if (now - lastCall < THROTTLE_MS) return;
+    lastCall = now;
     window.__lastX = e.clientX;
     window.__lastY = e.clientY;
     checkMouse(e.clientX, e.clientY);
@@ -61,6 +81,16 @@ export default function App() {
 
   useEffect(() => {
     initMousePassthrough();
+    const handleGlobalMouseDown = (e) => {
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      // Sadece bir metin alanına (input/textarea) tıklandığında işletim sistemi odağını al
+      // Bu sayede butonlara tıklarken veya pencereyi taşırken arka plandaki oyunlar alta atılmaz
+      if (el && el.closest('input, textarea, [contenteditable="true"]')) {
+        if (ipcRenderer) ipcRenderer.send('focus-window');
+      }
+    };
+    window.addEventListener('mousedown', handleGlobalMouseDown);
+    return () => window.removeEventListener('mousedown', handleGlobalMouseDown);
   }, []);
 
   useEffect(() => {

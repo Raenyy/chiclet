@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { LayoutGrid } from 'lucide-react';
 import { p2pService } from '../services/P2PService';
@@ -27,12 +27,42 @@ export default function VideoCallOverlay({
     avatarBg: '#6366f1', initialPos: { x: 50, y: 60 }
   }]);
 
+  const streamsRef = useRef({});
+  const [pillPos, setPillPos] = useState({ x: window.innerWidth / 2 - 150, y: window.innerHeight - 80 });
+  const pillDragging = useRef(false);
+
+  const onPillDragStart = (e) => {
+    if (e.target.closest('button')) return;
+    e.preventDefault();
+    pillDragging.current = true;
+    window.__startDrag?.();
+    const offsetX = e.clientX - pillPos.x;
+    const offsetY = e.clientY - pillPos.y;
+    
+    const onMove = (ev) => {
+      if (!pillDragging.current) return;
+      setPillPos({
+        x: Math.max(0, Math.min(window.innerWidth - 300, ev.clientX - offsetX)),
+        y: Math.max(0, Math.min(window.innerHeight - 50, ev.clientY - offsetY))
+      });
+    };
+    const onUp = () => {
+      pillDragging.current = false;
+      window.__endDrag?.();
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
   useEffect(() => {
     let myStream = null;
     if (navigator.mediaDevices?.getUserMedia) {
       navigator.mediaDevices.getUserMedia({ video: true, audio: true })
         .then(stream => {
           myStream = stream;
+          streamsRef.current['self'] = stream;
           setParticipants(prev => prev.map(p => p.id === 'self' ? { ...p, stream } : p));
           p2pService.callAllPeers(stream, 'video');
         })
@@ -40,6 +70,7 @@ export default function VideoCallOverlay({
           navigator.mediaDevices.getUserMedia({ audio: true, video: false })
             .then(audioStream => {
               myStream = audioStream;
+              streamsRef.current['self'] = audioStream;
               setParticipants(prev => prev.map(p => p.id === 'self' ? { ...p, stream: audioStream, isCamOn: false } : p));
               p2pService.callAllPeers(audioStream, 'video');
             })
@@ -48,6 +79,7 @@ export default function VideoCallOverlay({
     }
 
     const unsubStream = p2pService.onRemoteStream((peerId, remoteStream, remoteUsername) => {
+      streamsRef.current[peerId] = remoteStream;
       setParticipants(prev => {
         const existing = prev.find(p => p.id === peerId);
         if (existing) return prev.map(p => p.id === peerId ? { ...p, stream: remoteStream, name: remoteUsername || p.name } : p);
@@ -56,6 +88,7 @@ export default function VideoCallOverlay({
     });
 
     const unsubLeave = p2pService.onPeerLeave((peerId) => {
+      delete streamsRef.current[peerId];
       setParticipants(prev => prev.filter(p => p.id !== peerId));
     });
 
@@ -100,7 +133,7 @@ export default function VideoCallOverlay({
   if (isDetached) {
     return createPortal(
       <>
-        <div data-chiclet="true" style={{ position: 'fixed', bottom: '24px', left: '50%', transform: 'translateX(-50%)', background: '#fce8ef', border: '1.5px solid rgba(220,160,180,0.5)', borderRadius: '20px', padding: '6px 14px', display: 'flex', alignItems: 'center', gap: '10px', boxShadow: '0 8px 32px rgba(180,100,120,0.18)', zIndex: 99999, pointerEvents: 'auto', userSelect: 'none' }}>
+        <div data-chiclet="true" onMouseDown={onPillDragStart} style={{ position: 'fixed', bottom: pillPos.y === window.innerHeight - 80 ? '24px' : undefined, top: pillPos.y !== window.innerHeight - 80 ? pillPos.y : undefined, left: pillPos.x, cursor: 'grab', background: '#fce8ef', border: '1.5px solid rgba(220,160,180,0.5)', borderRadius: '20px', padding: '6px 14px', display: 'flex', alignItems: 'center', gap: '10px', boxShadow: '0 8px 32px rgba(180,100,120,0.18)', zIndex: 99999, pointerEvents: 'auto', userSelect: 'none' }}>
           <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#4ab0e0', flexShrink: 0 }} />
           <span style={{ fontSize: '11px', fontWeight: '700', color: '#1a1a1a', letterSpacing: '0.4px', whiteSpace: 'nowrap' }}>Ayrılmış Pencereler</span>
           <button onClick={() => onToggleDetached?.(false)} style={{ background: 'linear-gradient(to right, #5bc8f5, #4ab0e0)', border: 'none', color: '#fff', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>

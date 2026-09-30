@@ -28,8 +28,8 @@ export default function HudEmblemWidget({ onExpand, unreadCount = 0, spawnPos = 
       if (!dragging.current) return;
       hasDragged.current = true;
       setPos({
-        x: Math.max(0, Math.min(window.innerWidth - 56, ev.clientX - dragOffset.current.x)),
-        y: Math.max(0, Math.min(window.innerHeight - 56, ev.clientY - dragOffset.current.y))
+        x: Math.max(0, Math.min(window.innerWidth - 48, ev.clientX - dragOffset.current.x)),
+        y: Math.max(0, Math.min(window.innerHeight - 48, ev.clientY - dragOffset.current.y))
       });
     };
 
@@ -60,8 +60,8 @@ export default function HudEmblemWidget({ onExpand, unreadCount = 0, spawnPos = 
         position: 'fixed',
         left: `${pos.x}px`,
         top: `${pos.y}px`,
-        width: '56px',
-        height: '56px',
+        width: '48px',
+        height: '48px',
         borderRadius: '50%',
         background: 'transparent',
         border: 'none',
@@ -91,8 +91,8 @@ export default function HudEmblemWidget({ onExpand, unreadCount = 0, spawnPos = 
       {unreadCount > 0 && (
         <span style={{
           position: 'absolute',
-          top: '-4px',
-          right: '-4px',
+          top: '-2px',
+          right: '-2px',
           width: '20px',
           height: '20px',
           borderRadius: '50%',

@@ -23,6 +23,7 @@ function makeDraggable(getPos, setPos, getExtra) {
     if (e.target.closest('button') || e.target.closest('input') || e.target.closest('textarea')) return;
     e.preventDefault();
     window.__startDrag?.();
+    document.body.style.cursor = 'grabbing';
 
     const pos = getPos();
     const offset = { x: e.clientX - pos.x, y: e.clientY - pos.y };
@@ -38,6 +39,7 @@ function makeDraggable(getPos, setPos, getExtra) {
     };
 
     const onUp = () => {
+      document.body.style.cursor = '';
       window.__endDrag?.();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
@@ -53,6 +55,7 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
   const [isPinned, setIsPinned] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [pendingIncomingCall, setPendingIncomingCall] = useState(null);
 
   const [isVoiceConnected, setIsVoiceConnected] = useState(false);
   const [isVoicePanelVisible, setIsVoicePanelVisible] = useState(false);
@@ -86,13 +89,12 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
   useEffect(() => {
     const unsubMsg = p2pService.onMessage((data) => {
       if (data?.type === 'INCOMING_CALL') {
-        if (data.mode === 'video') {
-          setIsVideoCallOpen(true);
-          setIsVideoMinimized(false);
-        } else if (data.mode === 'voice') {
-          setIsVoiceConnected(true);
-          setIsVoicePanelVisible(true);
-        }
+        setPendingIncomingCall({
+          mode: data.mode,
+          caller: data.caller || 'Arkadaş',
+          callerPeerId: data.callerPeerId,
+          timestamp: Date.now()
+        });
       }
     });
 
@@ -113,13 +115,18 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
   }, []);
 
   const handleToggleVoiceCall = () => {
-    if (!isVoiceConnected) { setIsVoiceConnected(true); setIsVoicePanelVisible(true); }
+    if (!isVoiceConnected) {
+      if (isVideoCallOpen) handleEndVideoCall();
+      setIsVoiceConnected(true);
+      setIsVoicePanelVisible(true);
+    }
     else setIsVoicePanelVisible(!isVoicePanelVisible);
   };
   const handleEndVoiceCall = () => { setIsVoiceConnected(false); setIsVoicePanelVisible(false); };
 
   const handleToggleVideoCall = () => {
     if (!isVideoCallOpen) {
+      if (isVoiceConnected) handleEndVoiceCall();
       setIsVideoCallOpen(true);
       setIsVideoMinimized(false);
     } else if (isVideoMinimized) {
@@ -140,6 +147,24 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
     setIsVideoMinimized(false);
     setIsVideoDetached(false);
   };
+
+  const handleAcceptIncomingCall = useCallback(() => {
+    if (!pendingIncomingCall) return;
+    if (pendingIncomingCall.mode === 'video') {
+      if (isVoiceConnected) handleEndVoiceCall();
+      setIsVideoCallOpen(true);
+      setIsVideoMinimized(false);
+    } else {
+      if (isVideoCallOpen) handleEndVideoCall();
+      setIsVoiceConnected(true);
+      setIsVoicePanelVisible(true);
+    }
+    setPendingIncomingCall(null);
+  }, [pendingIncomingCall, isVoiceConnected, isVideoCallOpen]);
+
+  const handleDeclineIncomingCall = useCallback(() => {
+    setPendingIncomingCall(null);
+  }, []);
 
   const handleMinimize = useCallback(() => {
     if (minimizeBtnRef.current) {
@@ -162,12 +187,14 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
 
   const handleNewMessageArrival = useCallback(() => {
     if (isMinimized) setUnreadCount(prev => prev + 1);
+    if (ipcRenderer) ipcRenderer.send('flash-frame');
   }, [isMinimized]);
 
   const onHeaderMouseDown = useCallback((e) => {
     if (e.target.closest('button') || e.target.closest('input')) return;
     e.preventDefault();
     window.__startDrag?.();
+    document.body.style.cursor = 'grabbing';
     const offset = { x: e.clientX - pos.x, y: e.clientY - pos.y };
 
     const onMove = (ev) => {
@@ -177,6 +204,7 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
       });
     };
     const onUp = () => {
+      document.body.style.cursor = '';
       window.__endDrag?.();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
@@ -185,15 +213,138 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
     window.addEventListener('mouseup', onUp);
   }, [pos, totalW]);
 
+  const onResizeNMouseDown = useCallback((e) => {
+    e.preventDefault(); e.stopPropagation();
+    window.__startDrag?.();
+    const startY = e.clientY;
+    const sh = size.h;
+    const py = pos.y;
+    document.body.style.cursor = 'n-resize';
+    
+    const onMove = (ev) => {
+      const dy = ev.clientY - startY;
+      const newH = Math.min(MAX_H, Math.max(MIN_H, sh - dy));
+      setSize(prev => ({ ...prev, h: newH }));
+      setPos(prev => ({ ...prev, y: Math.max(0, py + (sh - newH)) }));
+    };
+    const onUp = () => {
+      document.body.style.cursor = '';
+      window.__endDrag?.();
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [size, pos]);
+
+  const onResizeSMouseDown = useCallback((e) => {
+    e.preventDefault(); e.stopPropagation();
+    window.__startDrag?.();
+    const startY = e.clientY;
+    const sh = size.h;
+    document.body.style.cursor = 's-resize';
+    
+    const onMove = (ev) => {
+      setSize(prev => ({ ...prev, h: Math.min(MAX_H, Math.max(MIN_H, sh + ev.clientY - startY)) }));
+    };
+    const onUp = () => {
+      document.body.style.cursor = '';
+      window.__endDrag?.();
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [size]);
+
+  const onResizeEMouseDown = useCallback((e) => {
+    e.preventDefault(); e.stopPropagation();
+    window.__startDrag?.();
+    const startX = e.clientX;
+    const sw = size.w;
+    document.body.style.cursor = 'e-resize';
+    
+    const onMove = (ev) => {
+      setSize(prev => ({ ...prev, w: Math.min(MAX_W, Math.max(MIN_W, sw + ev.clientX - startX)) }));
+    };
+    const onUp = () => {
+      document.body.style.cursor = '';
+      window.__endDrag?.();
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [size]);
+
+  const onResizeWMouseDown = useCallback((e) => {
+    e.preventDefault(); e.stopPropagation();
+    window.__startDrag?.();
+    const startX = e.clientX;
+    const sw = size.w;
+    const px = pos.x;
+    document.body.style.cursor = 'w-resize';
+    
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX;
+      const newW = Math.min(MAX_W, Math.max(MIN_W, sw - dx));
+      setSize(prev => ({ ...prev, w: newW }));
+      setPos(prev => ({ ...prev, x: Math.max(0, px + (sw - newW)) }));
+    };
+    const onUp = () => {
+      document.body.style.cursor = '';
+      window.__endDrag?.();
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [size, pos]);
+
+  const onResizeNEMouseDown = useCallback((e) => {
+    e.preventDefault(); e.stopPropagation();
+    window.__startDrag?.();
+    const startX = e.clientX, startY = e.clientY, sw = size.w, sh = size.h, py = pos.y;
+    document.body.style.cursor = 'nesw-resize';
+    const onMove = (ev) => {
+      const dy = ev.clientY - startY;
+      const newH = Math.min(MAX_H, Math.max(MIN_H, sh - dy));
+      setSize(prev => ({ ...prev, w: Math.min(MAX_W, Math.max(MIN_W, sw + ev.clientX - startX)), h: newH }));
+      setPos(prev => ({ ...prev, y: Math.max(0, py + (sh - newH)) }));
+    };
+    const onUp = () => { document.body.style.cursor = ''; window.__endDrag?.(); window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [size, pos]);
+
+  const onResizeNWMouseDown = useCallback((e) => {
+    e.preventDefault(); e.stopPropagation();
+    window.__startDrag?.();
+    const startX = e.clientX, startY = e.clientY, sw = size.w, sh = size.h, px = pos.x, py = pos.y;
+    document.body.style.cursor = 'nwse-resize';
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      const newW = Math.min(MAX_W, Math.max(MIN_W, sw - dx));
+      const newH = Math.min(MAX_H, Math.max(MIN_H, sh - dy));
+      setSize(prev => ({ ...prev, w: newW, h: newH }));
+      setPos(prev => ({ ...prev, x: Math.max(0, px + (sw - newW)), y: Math.max(0, py + (sh - newH)) }));
+    };
+    const onUp = () => { document.body.style.cursor = ''; window.__endDrag?.(); window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [size, pos]);
+
   const onResizeSEMouseDown = useCallback((e) => {
     e.preventDefault(); e.stopPropagation();
     window.__startDrag?.();
     const startX = e.clientX, startY = e.clientY, sw = size.w, sh = size.h;
+    document.body.style.cursor = 'nwse-resize';
     const onMove = (ev) => setSize({
       w: Math.min(MAX_W, Math.max(MIN_W, sw + ev.clientX - startX)),
       h: Math.min(MAX_H, Math.max(MIN_H, sh + ev.clientY - startY))
     });
-    const onUp = () => { window.__endDrag?.(); window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+    const onUp = () => { document.body.style.cursor = ''; window.__endDrag?.(); window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   }, [size]);
@@ -202,13 +353,14 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
     e.preventDefault(); e.stopPropagation();
     window.__startDrag?.();
     const startX = e.clientX, startY = e.clientY, sw = size.w, sh = size.h, px = pos.x;
+    document.body.style.cursor = 'nesw-resize';
     const onMove = (ev) => {
       const dx = ev.clientX - startX;
       const newW = Math.min(MAX_W, Math.max(MIN_W, sw - dx));
       setSize({ w: newW, h: Math.min(MAX_H, Math.max(MIN_H, sh + ev.clientY - startY)) });
       setPos(prev => ({ ...prev, x: Math.max(0, px + (sw - newW)) }));
     };
-    const onUp = () => { window.__endDrag?.(); window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+    const onUp = () => { document.body.style.cursor = ''; window.__endDrag?.(); window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   }, [size, pos]);
@@ -309,12 +461,16 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
               user={user} currentTheme={currentTheme} isMiniMode={isMiniMode}
               opacity={opacity}
               isVoiceConnected={isVoiceConnected}
+              isVoicePanelVisible={isVoicePanelVisible}
               onJoinVoiceCall={() => { setIsVoiceConnected(true); setIsVoicePanelVisible(true); }}
               onRegisterSendVoiceInvite={(fn) => { sendVoiceInviteToChatRef.current = fn; }}
               isVideoCallOpen={isVideoCallOpen}
               onJoinVideoCall={handleToggleVideoCall}
               onRegisterSendVideoInvite={(fn) => { sendVideoInviteToChatRef.current = fn; }}
               onNewMessageArrival={handleNewMessageArrival}
+              pendingIncomingCall={pendingIncomingCall}
+              onAcceptIncomingCall={handleAcceptIncomingCall}
+              onDeclineIncomingCall={handleDeclineIncomingCall}
             />
           </div>
 
@@ -338,6 +494,19 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
               <Video size={9} color="#4ade80" />
             </div>
           )}
+
+          {/* North */}
+          <div onMouseDown={onResizeNMouseDown} style={{ position: 'absolute', top: -3, left: 10, right: 10, height: 6, cursor: 'n-resize', zIndex: 30 }} />
+          {/* South */}
+          <div onMouseDown={onResizeSMouseDown} style={{ position: 'absolute', bottom: -3, left: 10, right: 10, height: 6, cursor: 's-resize', zIndex: 30 }} />
+          {/* East */}
+          <div onMouseDown={onResizeEMouseDown} style={{ position: 'absolute', top: 10, right: -3, bottom: 10, width: 6, cursor: 'e-resize', zIndex: 30 }} />
+          {/* West */}
+          <div onMouseDown={onResizeWMouseDown} style={{ position: 'absolute', top: 10, left: -3, bottom: 10, width: 6, cursor: 'w-resize', zIndex: 30 }} />
+          {/* NE */}
+          <div onMouseDown={onResizeNEMouseDown} style={{ position: 'absolute', top: -3, right: -3, width: 12, height: 12, cursor: 'nesw-resize', zIndex: 31 }} />
+          {/* NW */}
+          <div onMouseDown={onResizeNWMouseDown} style={{ position: 'absolute', top: -3, left: -3, width: 12, height: 12, cursor: 'nwse-resize', zIndex: 31 }} />
 
           {/* SE resize */}
           <div onMouseDown={onResizeSEMouseDown}

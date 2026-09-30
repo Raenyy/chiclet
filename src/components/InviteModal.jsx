@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Copy, Check, UserPlus, X, LogIn, Users, Wifi } from 'lucide-react';
 import { p2pService } from '../services/P2PService';
 
@@ -49,6 +49,7 @@ export default function InviteModal({ user, onClose }) {
       if (res && res.success) {
         setJoinStatus('connected');
         setConnectedPeers(p2pService.getConnectedPeers());
+        window.dispatchEvent(new CustomEvent('chiclet-joined-room'));
         setTimeout(() => onClose(), 1200);
       } else {
         setJoinStatus('error');
@@ -131,8 +132,18 @@ export default function InviteModal({ user, onClose }) {
             gap: '8px'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: '11px', color: '#000', fontWeight: '800' }}>
+              <span style={{ fontSize: '11px', color: '#000', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 SENİN ODA KODUN:
+                <button
+                  onClick={() => {
+                    p2pService.destroy();
+                    p2pService.init(user).then(id => setMyRoomCode(id));
+                    setMyRoomCode('Yenileniyor...');
+                  }}
+                  style={{ fontSize: '10px', background: '#fecdd6', border: '1px solid #000', borderRadius: '4px', cursor: 'pointer', color: '#000', fontWeight: 'bold', padding: '2px 6px' }}
+                >
+                  🔄 Yeni Kod
+                </button>
               </span>
               <span style={{ fontSize: '10px', color: '#16a34a', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '3px' }}>
                 <Wifi size={11} /> Çevrimiçi

@@ -27,9 +27,12 @@ const DEFAULT_STICKERS = [
 
 export default function ChatView({
   user, isMiniMode, currentTheme, opacity = 0.88,
-  isVoiceConnected, onJoinVoiceCall, onRegisterSendVoiceInvite,
+  isVoiceConnected, isVoicePanelVisible = false, onJoinVoiceCall, onRegisterSendVoiceInvite,
   isVideoCallOpen, onJoinVideoCall, onRegisterSendVideoInvite,
-  onNewMessageArrival
+  onNewMessageArrival,
+  pendingIncomingCall,
+  onAcceptIncomingCall,
+  onDeclineIncomingCall
 }) {
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
@@ -40,6 +43,9 @@ export default function ChatView({
   const [showStickerPanel, setShowStickerPanel] = useState(false);
   const [isPushToTalkActive, setIsPushToTalkActive] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
+  const [typingPeers, setTypingPeers] = useState(new Set());
+  const [replyingTo, setReplyingTo] = useState(null);
+  const typingTimeoutRef = useRef(null);
   const inputRef = useRef(null);
   const messagesEndRef = useRef(null);
   const emojiPanelRef = useRef(null);
@@ -60,21 +66,47 @@ export default function ChatView({
 
   const [connectedPeerCount, setConnectedPeerCount] = useState(() => p2pService.getConnectedPeers().length);
 
+  useEffect(() => {
+    const handleJoined = () => {
+      setMessages(prev => [...prev, { id: Date.now().toString(), type: 'system', sender: user || 'Sen', text: '📌 Odaya katıldınız!', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]);
+      if (onNewMessageArrival) onNewMessageArrival();
+    };
+    window.addEventListener('chiclet-joined-room', handleJoined);
+    return () => window.removeEventListener('chiclet-joined-room', handleJoined);
+  }, [user, onNewMessageArrival]);
+
   const handleLeaveChatRoom = () => {
     p2pService.disconnectAll();
     setConnectedPeerCount(0);
-    setMessages(prev => [...prev, { id: Date.now().toString(), type: 'system', sender: user || 'Sen', text: 'sohbetten ayrildın.', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]);
+    setMessages(prev => [...prev, { id: Date.now().toString(), type: 'system', sender: user || 'Sen', text: '📌 Odadan ayrıldınız.', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]);
     if (onNewMessageArrival) onNewMessageArrival();
   };
 
   useEffect(() => {
     p2pService.init(user);
     const unsubMsg = p2pService.onMessage((data) => {
-      if (data?.type === 'CHAT_MESSAGE') { setMessages(prev => [...prev, { id: data.id || Date.now().toString(), sender: data.sender || 'Arkadaş', text: data.text, type: 'text', time: data.time || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), isUser: false }]); if (onNewMessageArrival) onNewMessageArrival(); }
-      else if (data?.type === 'STICKER_MESSAGE') { setMessages(prev => [...prev, { id: data.id || Date.now().toString(), sender: data.sender || 'Arkadaş', type: 'sticker', stickerData: data.stickerData, time: data.time || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), isUser: false }]); if (onNewMessageArrival) onNewMessageArrival(); }
+      if (data?.type === 'CHAT_MESSAGE') { setMessages(prev => [...prev, { id: data.id || Date.now().toString(), sender: data.sender || 'Arkadaş', text: data.text, type: 'text', time: data.time || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), isUser: false, replyToId: data.replyToId, replyToSender: data.replyToSender, replyToText: data.replyToText }]); if (onNewMessageArrival) onNewMessageArrival(); }
+      else if (data?.type === 'STICKER_MESSAGE') { setMessages(prev => [...prev, { id: data.id || Date.now().toString(), sender: data.sender || 'Arkadaş', type: 'sticker', stickerData: data.stickerData, time: data.time || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), isUser: false, replyToId: data.replyToId, replyToSender: data.replyToSender, replyToText: data.replyToText }]); if (onNewMessageArrival) onNewMessageArrival(); }
       else if (data?.type === 'LEAVE_CHAT') { setConnectedPeerCount(p2pService.getConnectedPeers().length); setMessages(prev => [...prev, { id: Date.now().toString(), type: 'system', sender: data.username || 'Arkadaş', text: 'sohbetten ayrıldı.', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]); if (onNewMessageArrival) onNewMessageArrival(); }
       else if (data?.type === 'VOICE_INVITE') { setMessages(prev => [...prev, { id: data.id || Date.now().toString(), sender: data.sender || 'Arkadaş', type: 'voice_invite', text: '@' + (data.sender || 'Arkadaş') + ' sesli sohbete katılmanı bekliyor! 🎙️', time: data.time || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), isVoiceInvite: true }]); if (onNewMessageArrival) onNewMessageArrival(); }
       else if (data?.type === 'VIDEO_INVITE') { setMessages(prev => [...prev, { id: data.id || Date.now().toString(), sender: data.sender || 'Arkadaş', type: 'video_invite', text: '@' + (data.sender || 'Arkadaş') + ' görüntülü sohbete katılmanı bekliyor! 📹', time: data.time || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), isVideoInvite: true }]); if (onNewMessageArrival) onNewMessageArrival(); }
+      else if (data?.type === 'TYPING_STATUS') {
+        setTypingPeers(prev => {
+          const newSet = new Set(prev);
+          if (data.isTyping) newSet.add(data.username);
+          else newSet.delete(data.username);
+          return newSet;
+        });
+        if (data.isTyping) {
+          setTimeout(() => {
+            setTypingPeers(prev => {
+              const newSet = new Set(prev);
+              newSet.delete(data.username);
+              return newSet;
+            });
+          }, 3000);
+        }
+      }
     });
     const unsubJoin = p2pService.onPeerJoin((peerId, remoteUser) => { setConnectedPeerCount(p2pService.getConnectedPeers().length); setMessages(prev => [...prev, { id: Date.now().toString(), type: 'system', sender: remoteUser || 'Arkadaş', text: 'odaya bağlandı! 🎉', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]); if (onNewMessageArrival) onNewMessageArrival(); });
     const unsubLeave = p2pService.onPeerLeave((peerId, remoteUser) => { setConnectedPeerCount(p2pService.getConnectedPeers().length); setMessages(prev => [...prev, { id: Date.now().toString(), type: 'system', sender: remoteUser || 'Arkadaş', text: 'sohbetten ayrıldı.', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]); if (onNewMessageArrival) onNewMessageArrival(); });
@@ -85,8 +117,8 @@ export default function ChatView({
     if (onRegisterSendVoiceInvite) {
       onRegisterSendVoiceInvite(() => {
         const msgTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        const payload = { id: Date.now().toString(), sender: user || 'Sen', type: 'voice_invite', text: '@' + (user || 'Sen') + ' sesli sohbete katılmanı bekliyor! 🎙️', time: msgTime, isVoiceInvite: true };
-        setMessages(prev => [...prev, payload]); p2pService.broadcast(payload); if (onNewMessageArrival) onNewMessageArrival();
+        const payload = { id: Date.now().toString(), sender: user || 'Sen', type: 'VOICE_INVITE', text: '@' + (user || 'Sen') + ' sesli sohbete katılmanı bekliyor! 🎙️', time: msgTime, isVoiceInvite: true };
+        setMessages(prev => [...prev, { ...payload, type: 'voice_invite' }]); p2pService.broadcast(payload); if (onNewMessageArrival) onNewMessageArrival();
       });
     }
   }, [user, onRegisterSendVoiceInvite, onNewMessageArrival]);
@@ -95,8 +127,8 @@ export default function ChatView({
     if (onRegisterSendVideoInvite) {
       onRegisterSendVideoInvite(() => {
         const msgTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        const payload = { id: Date.now().toString(), sender: user || 'Sen', type: 'video_invite', text: '@' + (user || 'Sen') + ' görüntülü sohbete katılmanı bekliyor! 📹', time: msgTime, isVideoInvite: true };
-        setMessages(prev => [...prev, payload]); p2pService.broadcast(payload); if (onNewMessageArrival) onNewMessageArrival();
+        const payload = { id: Date.now().toString(), sender: user || 'Sen', type: 'VIDEO_INVITE', text: '@' + (user || 'Sen') + ' görüntülü sohbete katılmanı bekliyor! 📹', time: msgTime, isVideoInvite: true };
+        setMessages(prev => [...prev, { ...payload, type: 'video_invite' }]); p2pService.broadcast(payload); if (onNewMessageArrival) onNewMessageArrival();
       });
     }
   }, [user, onRegisterSendVideoInvite, onNewMessageArrival]);
@@ -137,12 +169,14 @@ export default function ChatView({
     if (!text.trim() && !stickerData) return;
     const msgId = Date.now().toString();
     const msgTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const newMsg = { id: msgId, sender: user || 'Sen', text, type, stickerData, time: msgTime, isUser: true };
+    const replyData = replyingTo ? { replyToId: replyingTo.id, replyToSender: replyingTo.sender, replyToText: replyingTo.text?.slice(0, 80) } : {};
+    const newMsg = { id: msgId, sender: user || 'Sen', text, type, stickerData, time: msgTime, isUser: true, ...replyData };
     setMessages(prev => [...prev, newMsg]);
-    setInputText(''); setShowEmojiPanel(false); setShowStickerPanel(false);
+    setInputText(''); setShowEmojiPanel(false); setShowStickerPanel(false); setReplyingTo(null);
+    p2pService.broadcastTyping(false);
     if (onNewMessageArrival) onNewMessageArrival();
-    if (type === 'sticker') { p2pService.broadcast({ type: 'STICKER_MESSAGE', id: msgId, sender: user || 'Sen', stickerData, time: msgTime }); }
-    else { p2pService.broadcast({ type: 'CHAT_MESSAGE', id: msgId, sender: user || 'Sen', text, time: msgTime }); }
+    if (type === 'sticker') { p2pService.broadcast({ type: 'STICKER_MESSAGE', id: msgId, sender: user || 'Sen', stickerData, time: msgTime, ...replyData }); }
+    else { p2pService.broadcast({ type: 'CHAT_MESSAGE', id: msgId, sender: user || 'Sen', text, time: msgTime, ...replyData }); }
     if (text.toLowerCase().includes('@ai')) {
       setIsAiTyping(true);
       const prompt = text.replace(/@ai/gi, '').trim() || text;
@@ -162,7 +196,7 @@ export default function ChatView({
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative', minHeight: 0 }}>
       {/* Üst Kullanıcı Adı ve Davet Barı (Her zaman duvar kağıdının üstünde ve temiz) */}
-      {!isMiniMode && !isVoiceConnected && (
+      {!isMiniMode && !(isVoiceConnected && isVoicePanelVisible) && (
         <div style={{ padding: '8px 14px 4px 14px', background: 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0, position: 'relative', zIndex: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <span style={{ fontSize: '13px', fontWeight: '700', color: '#333333' }}>@{user || 'Kullaniciadin'}</span>
@@ -219,6 +253,9 @@ export default function ChatView({
         </div>
       )}
 
+      <style>{`
+        @keyframes typingDot { 0%,60%,100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+      `}</style>
       {/* ORTA: Yalnızca Mesaj Alanını Kapsayan Duvar Kağıdı ve Kaydırma Alanı */}
       <div style={{ flex: 1, position: 'relative', minHeight: 0, overflow: 'hidden' }}>
         {/* Sabit Arka Plan: Yalnızca mesaj alanını kaplar, üst ve alt barlara ASLA taşmaz ve kaymaz! */}
@@ -252,6 +289,18 @@ export default function ChatView({
             <div style={{ flex: 1, position: 'relative', zIndex: 1 }} />
           )}
 
+          {pendingIncomingCall && (
+            <div style={{ padding: '10px 14px', margin: '8px 12px', background: 'linear-gradient(135deg, rgba(91,200,245,0.15), rgba(74,176,224,0.1))', border: '1px solid rgba(91,200,245,0.3)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', zIndex: 10 }}>
+              <div style={{ fontSize: '12px', color: '#333' }}>
+                {pendingIncomingCall.mode === 'video' ? '📹' : '🎙️'} <b>@{pendingIncomingCall.caller}</b> {pendingIncomingCall.mode === 'video' ? 'görüntülü' : 'sesli'} arama başlattı
+              </div>
+              <div style={{ display: 'flex', gap: '6px' }}>
+                <button onClick={onAcceptIncomingCall} style={{ padding: '4px 12px', background: '#22c55e', color: 'white', border: 'none', borderRadius: '8px', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}>Katıl</button>
+                <button onClick={onDeclineIncomingCall} style={{ padding: '4px 12px', background: 'rgba(239,68,68,0.15)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '8px', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}>Reddet</button>
+              </div>
+            </div>
+          )}
+
           {displayedMessages.map((msg) => {
             if (msg.type === 'system') {
               return (
@@ -265,7 +314,7 @@ export default function ChatView({
             const isInviteCard = msg.isVoiceInvite || msg.isVideoInvite || msg.type === 'voice_invite' || msg.type === 'video_invite';
             const isCardActive = msg.type === 'video_invite' ? isVideoCallOpen : isVoiceConnected;
             return (
-              <div key={msg.id} style={{ display: 'flex', flexDirection: 'column', alignSelf: isInviteCard ? 'center' : msg.isUser ? 'flex-end' : 'flex-start', maxWidth: isInviteCard ? '95%' : '85%', width: isInviteCard ? '95%' : 'auto', position: 'relative', zIndex: 1 }}>
+              <div key={msg.id} onClick={() => !isInviteCard && setReplyingTo({ id: msg.id, sender: msg.sender, text: msg.text || (msg.type === 'sticker' ? msg.stickerData?.emoji : '') })} style={{ display: 'flex', flexDirection: 'column', alignSelf: isInviteCard ? 'center' : msg.isUser ? 'flex-end' : 'flex-start', maxWidth: isInviteCard ? '95%' : '85%', width: isInviteCard ? '95%' : 'auto', position: 'relative', zIndex: 1, cursor: isInviteCard ? 'default' : 'pointer' }}>
               {!isMiniMode && !isInviteCard && (
                 <span style={{ fontSize: '10px', fontWeight: '700', marginBottom: '3px', color: msg.isAi ? '#2563eb' : '#444', textAlign: msg.isUser ? 'right' : 'left', paddingLeft: msg.isUser ? 0 : '4px', paddingRight: msg.isUser ? '4px' : 0 }}>
                   {msg.isAi ? '🤖 @ai' : msg.sender} · {msg.time}
@@ -294,24 +343,33 @@ export default function ChatView({
                     </button>
                   )}
                 </div>
-              ) : msg.type === 'sticker' ? (
-                <div style={{ fontSize: '40px', lineHeight: 1, textAlign: msg.isUser ? 'right' : 'left' }}>{msg.stickerData?.emoji}</div>
               ) : (
-                <div style={{
-                  background: msg.isUser ? (currentTheme?.userBubbleBg || '#9de3fe') : (currentTheme?.aiBubbleBg || '#ffffff'),
-                  color: '#000000',
-                  fontWeight: '600',
-                  border: '2px solid #000000',
-                  borderRadius: '12px',
-                  padding: isMiniMode ? '5px 8px' : '7px 12px',
-                  fontSize: '13px',
-                  lineHeight: '1.4',
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-word',
-                  boxShadow: '0 2px 0 rgba(0,0,0,0.1)'
-                }}>
-                  {msg.text}
-                </div>
+                <>
+                  {msg.replyToId && (
+                    <div style={{ fontSize: '10px', padding: '3px 8px', marginBottom: '3px', background: 'rgba(255,255,255,0.06)', borderLeft: '2px solid #5bc8f5', borderRadius: '4px', color: '#aaa', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={{ color: '#5bc8f5' }}>@{msg.replyToSender}</span> {msg.replyToText}
+                    </div>
+                  )}
+                  {msg.type === 'sticker' ? (
+                    <div style={{ fontSize: '40px', lineHeight: 1, textAlign: msg.isUser ? 'right' : 'left' }}>{msg.stickerData?.emoji}</div>
+                  ) : (
+                    <div style={{
+                      background: msg.isUser ? (currentTheme?.userBubbleBg || '#9de3fe') : (currentTheme?.aiBubbleBg || '#ffffff'),
+                      color: '#000000',
+                      fontWeight: '600',
+                      border: '2px solid #000000',
+                      borderRadius: '12px',
+                      padding: isMiniMode ? '5px 8px' : '7px 12px',
+                      fontSize: '13px',
+                      lineHeight: '1.4',
+                      whiteSpace: 'pre-wrap',
+                      wordBreak: 'break-word',
+                      boxShadow: '0 2px 0 rgba(0,0,0,0.1)'
+                    }}>
+                      {msg.text}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           );
@@ -365,6 +423,25 @@ export default function ChatView({
         </div>
       )}
 
+      {replyingTo && (
+        <div style={{ padding: '6px 12px', margin: '0 10px 4px 10px', background: 'rgba(255,255,255,0.08)', borderLeft: '3px solid #5bc8f5', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', borderRadius: '6px' }}>
+          <div>
+            <span style={{ color: '#5bc8f5', fontWeight: 600 }}>↩ @{replyingTo.sender}</span>
+            <span style={{ color: '#333', marginLeft: '6px' }}>{replyingTo.text?.slice(0, 50)}{replyingTo.text?.length > 50 ? '...' : ''}</span>
+          </div>
+          <button onClick={() => setReplyingTo(null)} style={{ background: 'none', border: 'none', color: '#666', cursor: 'pointer', fontSize: '14px' }}>✕</button>
+        </div>
+      )}
+      {typingPeers.size > 0 && (
+        <div style={{ padding: '4px 16px', fontSize: '11px', color: '#666', display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <span style={{ display: 'inline-flex', gap: '2px' }}>
+            <span style={{ animation: 'typingDot 1.4s infinite', animationDelay: '0s' }}>●</span>
+            <span style={{ animation: 'typingDot 1.4s infinite', animationDelay: '0.2s' }}>●</span>
+            <span style={{ animation: 'typingDot 1.4s infinite', animationDelay: '0.4s' }}>●</span>
+          </span>
+          <span>{Array.from(typingPeers).join(', ')} yazıyor...</span>
+        </div>
+      )}
       <div style={{
         margin: isMiniMode ? '2px 4px 4px 4px' : '0 10px 8px 10px',
         padding: '5px 7px',
@@ -407,7 +484,14 @@ export default function ChatView({
           ref={inputRef}
           type="text"
           value={inputText}
-          onChange={(e) => setInputText(e.target.value)}
+          onChange={(e) => {
+            setInputText(e.target.value);
+            p2pService.broadcastTyping(true);
+            if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+            typingTimeoutRef.current = setTimeout(() => {
+              p2pService.broadcastTyping(false);
+            }, 2000);
+          }}
           onKeyDown={(e) => e.key === 'Enter' && sendMessage(inputText)}
           placeholder="Mesaj yaz veya / bas"
           style={{
