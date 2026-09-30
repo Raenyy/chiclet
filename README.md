@@ -91,7 +91,7 @@ chiclet/
 ## Doğrudan İndir (Kurulumsuz / Taşınabilir)
 Geliştirme araçları yüklemeden hemen kullanmak için hazır Windows sürümünü tek tıkla indirebilirsiniz:
 
-* 👉 **[Chiclet.exe İndir (Windows Taşınabilir)](https://github.com/Raenyy/chiclet/releases/download/v1.0.0/Chiclet.exe)**
+* **[Chiclet.exe İndir (Windows Taşınabilir)](https://github.com/Raenyy/chiclet/releases/download/v1.0.0/Chiclet.exe)**
 * İndirdikten sonra kurulum yapmadan doğrudan çift tıklayarak çalıştırabilirsiniz.
 
 ---
