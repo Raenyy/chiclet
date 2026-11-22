@@ -37,7 +37,8 @@ export default function HeaderBar({
   onMinimizeToEmblem, minimizeBtnRef,
   user, onLogout, onToggleVoiceCall, isVoiceConnected, isVoicePanelVisible,
   onToggleVideoCall, isVideoCallOpen,
-  currentTheme, onOpenThemeStudio
+  currentTheme, onOpenThemeStudio, onExportChat, compact,
+  windowPos, windowSize
 }) {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
@@ -83,7 +84,7 @@ export default function HeaderBar({
       >
         <div style={{ width: `${Math.round(opacity * 100)}%`, height: '100%', background: '#7FA5E2', boxShadow: '0px 2px 2px rgba(0,0,0,0.25) inset', border: '0.50px black solid', borderRadius: 4 }} />
         <div style={{ width: 17, height: 17, left: `calc(${Math.round(opacity * 100)}% - 8px)`, top: -3, position: 'absolute', background: '#7FA5E2', boxShadow: '0px 2px 2px rgba(0,0,0,0.25) inset', borderRadius: 9999, border: '0.50px black solid', pointerEvents: 'none' }} />
-        <input type="range" min="0.0" max="0.95" step="0.05" value={opacity} onChange={e => setOpacity(parseFloat(e.target.value))} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', zIndex: 1 }} />
+        <input type="range" min="0" max="1" step="0.05" value={opacity} onChange={e => setOpacity(parseFloat(e.target.value))} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', zIndex: 1 }} />
       </div>
 
       {/* Button Container — Sağa yaslı, tek sıra */}
@@ -140,10 +141,17 @@ export default function HeaderBar({
     {/* Çıkış onay dialogu */}
     {showLogoutConfirm && (
       <div
+        data-no-drag
         onClick={() => setShowLogoutConfirm(false)}
         style={{
-          position: 'fixed', inset: 0, zIndex: 9999,
+          position: 'fixed',
+          left: windowPos?.x ?? 0,
+          top: windowPos?.y ?? 0,
+          width: windowSize?.w ?? 400,
+          height: windowSize?.h ?? 500,
+          zIndex: 9999,
           background: 'rgba(0,0,0,0.35)',
+          borderRadius: '18px',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           pointerEvents: 'auto'
         }}
@@ -154,8 +162,10 @@ export default function HeaderBar({
             background: '#fff0f3',
             border: '2px solid #000',
             borderRadius: '16px',
-            padding: '22px 28px',
-            width: '320px',
+            padding: compact ? '16px 14px' : '22px 28px',
+            width: Math.min(320, (windowSize?.w ?? 400) - 24),
+            boxSizing: 'border-box',
+            maxWidth: '90%',
             boxShadow: '0 12px 40px rgba(0,0,0,0.25), 0 4px 0 #000',
             display: 'flex',
             flexDirection: 'column',
@@ -164,14 +174,20 @@ export default function HeaderBar({
             fontFamily: 'Poppins, sans-serif'
           }}
         >
-          <div style={{ fontSize: '32px' }}>👋</div>
           <div style={{ fontSize: '14px', fontWeight: '700', color: '#1E1E1E', textAlign: 'center' }}>
             Sohbetten ayrılmak istediğine emin misin?
           </div>
           <div style={{ fontSize: '11px', color: '#666', textAlign: 'center', lineHeight: '1.5' }}>
-            Çıkarsan tüm mesajlar silinecek ve sohbet odası kapatılacak.
+            Çıkarsan mesajlar silinecek ve odadan ayrılacaksın. İstersen önce sohbeti bir dosyaya yedekleyebilirsin.
           </div>
-          <div style={{ display: 'flex', gap: '10px', width: '100%', marginTop: '4px' }}>
+          <button
+            onClick={() => { onExportChat?.(); }}
+            title='Sohbeti .txt dosyası olarak kaydet'
+            style={{ width: '100%', padding: '7px 0', background: '#A2E5FF', border: '2px solid #000', borderRadius: '10px', fontSize: '12px', fontWeight: '700', color: '#1E1E1E', cursor: 'pointer', fontFamily: 'Poppins, sans-serif', boxShadow: '0 2px 0 #000' }}
+          >
+            💾 Sohbeti Yedekle
+          </button>
+          <div style={{ display: 'flex', gap: '10px', width: '100%' }}>
             <button
               onClick={() => setShowLogoutConfirm(false)}
               style={{

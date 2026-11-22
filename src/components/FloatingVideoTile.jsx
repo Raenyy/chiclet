@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useSpeaking } from '../services/useSpeaking';
 import {
   Mic, MicOff, Video, VideoOff, Maximize2, Minimize2,
   Sparkles, Pin, X, Smile, Sticker, Send, Settings, UserMinus,
@@ -41,32 +42,16 @@ export default function FloatingVideoTile({
 
   const accentColor = currentTheme?.accentColor || '#6366f1';
 
-  //WebCam & P2P 
+  // Akış servis tarafından yönetilir; burada sadece gösterilir (kamera tekrar açılmaz)
   useEffect(() => {
-    if (participant.stream && videoRef.current) {
-      if (videoRef.current.srcObject !== participant.stream) {
-        videoRef.current.srcObject = participant.stream;
-      }
-      videoRef.current.play().catch(() => {});
-    } else if (isSelf && participant.isCamOn && navigator.mediaDevices?.getUserMedia) {
-      let stream = null;
-      navigator.mediaDevices.getUserMedia({ video: true, audio: false })
-        .then((s) => {
-          stream = s;
-          if (videoRef.current) {
-            videoRef.current.srcObject = s;
-            videoRef.current.play().catch(() => {});
-          }
-        })
-        .catch(() => {});
-
-      return () => {
-        if (stream) {
-          stream.getTracks().forEach(track => track.stop());
-        }
-      };
+    const el = videoRef.current;
+    if (el && participant.stream && el.srcObject !== participant.stream) {
+      el.srcObject = participant.stream;
+      el.play().catch(() => {});
     }
-  }, [isSelf, participant.isCamOn, participant.stream]);
+  }, [participant.stream, participant.isCamOn]);
+
+  const isSpeaking = useSpeaking(participant.stream, !participant.isMicMuted);
 
   // global drag flag 
   const onTileMouseDown = useCallback((e) => {
@@ -119,7 +104,7 @@ export default function FloatingVideoTile({
         minHeight: '150px',
         background: '#f6d5df',
         borderRadius: '14px',
-        border: participant.isSpeaking ? '2.5px solid #22c55e' : '2px solid #000000',
+        border: isSpeaking ? '2.5px solid #22c55e' : '2px solid #000000',
         boxShadow: '0 4px 12px rgba(0,0,0,0.12)',
         overflow: 'hidden',
         display: 'flex',
@@ -149,7 +134,7 @@ export default function FloatingVideoTile({
               }}
               autoPlay
               playsInline
-              muted={isSelf}
+              muted /* ses ChatWindow içindeki tek <audio> üzerinden çalar */
               style={{
                 width: '100%', height: '100%', objectFit: 'cover',
                 transform: isSelf ? 'scaleX(-1)' : 'none',
@@ -273,9 +258,9 @@ export default function FloatingVideoTile({
               background: 'rgba(0,0,0,0.4)', padding: '2px 6px', borderRadius: '8px',
               border: '1px solid rgba(255,255,255,0.1)'
             }}>
-              {isSelf ? `Sen (@${participant.name})` : `@${participant.name}`}
+              {isSelf ? `Sen (@${participant.name})` : `@${participant.name}`}{participant.isMicMuted ? ' 🔇' : ''}
             </span>
-            {participant.isSpeaking && (
+            {isSpeaking && (
               <span style={{ fontSize: '8.5px', color: '#4ade80', fontWeight: 'bold', background: 'rgba(34,197,94,0.25)', padding: '1px 4px', borderRadius: '4px' }}>
                 Konuşuyor
               </span>

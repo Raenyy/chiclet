@@ -65,21 +65,24 @@ export default function InviteModal({ user, onClose }) {
     <div
       onClick={onClose}
       style={{
-        position: 'fixed',
+        position: 'absolute',
         inset: 0,
         background: 'rgba(0,0,0,0.5)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        zIndex: 99999,
-        padding: '16px'
+        zIndex: 200,
+        padding: '8px',
+        borderRadius: '16px'
       }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
           width: '380px',
-          maxWidth: '92vw',
+          maxWidth: '100%',
+          maxHeight: '100%',
+          overflowY: 'auto',
           background: '#fecdd6',
           border: '2px solid #000000',
           borderRadius: '18px',
@@ -134,16 +137,16 @@ export default function InviteModal({ user, onClose }) {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontSize: '11px', color: '#000', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 SENİN ODA KODUN:
-                <button
+                {connectedPeers.length === 0 && <button
+                  title='Yeni bir oda kodu oluştur (eski kod geçersiz olur)'
                   onClick={() => {
-                    p2pService.destroy();
-                    p2pService.init(user).then(id => setMyRoomCode(id));
                     setMyRoomCode('Yenileniyor...');
+                    p2pService.regenerateCode().then(id => setMyRoomCode(id));
                   }}
                   style={{ fontSize: '10px', background: '#fecdd6', border: '1px solid #000', borderRadius: '4px', cursor: 'pointer', color: '#000', fontWeight: 'bold', padding: '2px 6px' }}
                 >
                   🔄 Yeni Kod
-                </button>
+                </button>}
               </span>
               <span style={{ fontSize: '10px', color: '#16a34a', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '3px' }}>
                 <Wifi size={11} /> Çevrimiçi

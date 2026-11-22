@@ -10,44 +10,83 @@ import { p2pService } from '../services/P2PService';
 let ipcRenderer = null;
 try { ipcRenderer = window.require('electron').ipcRenderer; } catch (_) {}
 
-const MIN_W = 160;
-const MIN_H = 180;
-const MAX_W = 680;
-const MAX_H = 800;
+const MIN_W = 220;
+const MIN_H = 220;
+const MAX_W = 760;
+const MAX_H = 900;
 
-const MINI_W = 240;
-const MINI_H = 220;
+// Bu genişliğin altında başlık ince bir sürükleme şeridine dönüşür (butonlar taşmasın diye)
+const MINI_W = 300;
+const MINI_H = 230;
+const VIDEO_PANEL_W = 272;
 
-function makeDraggable(getPos, setPos, getExtra) {
-  return (e) => {
-    if (e.target.closest('button') || e.target.closest('input') || e.target.closest('textarea')) return;
-    e.preventDefault();
-    window.__startDrag?.();
-    document.body.style.cursor = 'grabbing';
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
-    const pos = getPos();
-    const offset = { x: e.clientX - pos.x, y: e.clientY - pos.y };
+// Görev çubuğu simgesi için okunmamış sayısı rozeti (PNG dataURL)
+function drawBadge(count) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const g = c.getContext('2d');
+  g.fillStyle = '#e11d48';
+  g.beginPath(); g.arc(16, 16, 15, 0, Math.PI * 2); g.fill();
+  g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+  g.fillStyle = '#fff';
+  g.font = `bold ${count > 9 ? 15 : 19}px Segoe UI, sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(count > 99 ? '99+' : String(count), 16, 17);
+  return c.toDataURL('image/png');
+}
 
-    const onMove = (ev) => {
-      const extra = getExtra?.() || {};
-      const maxX = window.innerWidth - (extra.totalW || 300);
-      const maxY = window.innerHeight - 60;
-      setPos({
-        x: Math.max(0, Math.min(maxX, ev.clientX - offset.x)),
-        y: Math.max(0, Math.min(maxY, ev.clientY - offset.y))
-      });
-    };
+/**
+ * Tek bir boyutlandırma fonksiyonu: dir = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
+ */
+function startResize(e, dir, start, setGeom) {
+  e.preventDefault();
+  e.stopPropagation();
+  window.__startDrag?.(`${dir}-resize`);
+  const sx = e.clientX, sy = e.clientY;
+  const { x, y, w, h } = start;
 
-    const onUp = () => {
-      document.body.style.cursor = '';
-      window.__endDrag?.();
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+  const onMove = (ev) => {
+    const dx = ev.clientX - sx, dy = ev.clientY - sy;
+    let nx = x, ny = y, nw = w, nh = h;
+    if (dir.includes('e')) nw = clamp(w + dx, MIN_W, Math.min(MAX_W, window.innerWidth - x));
+    if (dir.includes('s')) nh = clamp(h + dy, MIN_H, Math.min(MAX_H, window.innerHeight - y));
+    if (dir.includes('w')) { nw = clamp(w - dx, MIN_W, Math.min(MAX_W, x + w)); nx = x + (w - nw); }
+    if (dir.includes('n')) { nh = clamp(h - dy, MIN_H, Math.min(MAX_H, y + h)); ny = y + (h - nh); }
+    setGeom({ x: nx, y: ny, w: nw, h: nh });
   };
+  const onUp = () => {
+    window.__endDrag?.();
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+  };
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+}
+
+const EDGE = 7;   // kenar tutamak kalınlığı
+const CORNER = 16;
+const RESIZE_HANDLES = [
+  { dir: 'n', style: { top: 0, left: CORNER, right: CORNER, height: EDGE } },
+  { dir: 's', style: { bottom: 0, left: CORNER, right: CORNER, height: EDGE } },
+  { dir: 'e', style: { right: 0, top: CORNER, bottom: CORNER, width: EDGE } },
+  { dir: 'w', style: { left: 0, top: CORNER, bottom: CORNER, width: EDGE } },
+  { dir: 'ne', style: { top: 0, right: 0, width: CORNER, height: CORNER } },
+  { dir: 'nw', style: { top: 0, left: 0, width: CORNER, height: CORNER } },
+  { dir: 'se', style: { bottom: 0, right: 0, width: CORNER, height: CORNER } },
+  { dir: 'sw', style: { bottom: 0, left: 0, width: CORNER, height: CORNER } },
+];
+
+function RemoteAudio({ stream, muted }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (ref.current && ref.current.srcObject !== stream) {
+      ref.current.srcObject = stream;
+      ref.current.play().catch(() => {});
+    }
+  }, [stream]);
+  return <audio ref={ref} autoPlay muted={muted} style={{ display: 'none' }} />;
 }
 
 export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeStudio }) {
@@ -55,319 +94,140 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
   const [isPinned, setIsPinned] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [pendingIncomingCall, setPendingIncomingCall] = useState(null);
 
-  const [isVoiceConnected, setIsVoiceConnected] = useState(false);
-  const [isVoicePanelVisible, setIsVoicePanelVisible] = useState(false);
-
-  const [isVideoCallOpen, setIsVideoCallOpen] = useState(false);
+  const [call, setCall] = useState(p2pService.callSnapshot);
+  const [isVoicePanelVisible, setIsVoicePanelVisible] = useState(true);
   const [isVideoMinimized, setIsVideoMinimized] = useState(false);
   const [isVideoDetached, setIsVideoDetached] = useState(false);
 
-  const [size, setSize] = useState({ w: 420, h: 500 });
-  const [pos, setPos] = useState(() => ({
-    x: Math.round(window.innerWidth / 2 - 170),
-    y: Math.round(window.innerHeight / 2 - 240)
+  const [geom, setGeom] = useState(() => ({
+    x: Math.round(window.innerWidth / 2 - 210),
+    y: Math.round(window.innerHeight / 2 - 250),
+    w: 420, h: 500
   }));
   const [emblemSpawnPos, setEmblemSpawnPos] = useState(null);
 
-  const sendVoiceInviteToChatRef = useRef(null);
-  const sendVideoInviteToChatRef = useRef(null);
   const minimizeBtnRef = useRef(null);
-  const windowRef = useRef(null);
+  const exportChatRef = useRef(null);
+  const isMinimizedRef = useRef(isMinimized);
+  isMinimizedRef.current = isMinimized;
 
+  const isVoiceConnected = call.mode === 'voice';
+  const isVideoCallOpen = call.mode === 'video';
+  const pendingIncomingCall = call.pending[0] || null;
 
   const isDockedVideo = isVideoCallOpen && !isVideoMinimized && !isVideoDetached;
-  const totalW = isDockedVideo ? size.w + 272 : size.w;
+  const totalW = isDockedVideo ? geom.w + VIDEO_PANEL_W : geom.w;
+  const isMiniMode = geom.w < MINI_W || geom.h < MINI_H;
+  const isCompact = geom.w < 380;
 
-  const isMiniMode = size.w < MINI_W || size.h < MINI_H;
+  useEffect(() => p2pService.onCallState(setCall), []);
 
   useEffect(() => {
     if (ipcRenderer) ipcRenderer.send('set-always-on-top', isPinned);
   }, [isPinned]);
 
+  // Görev çubuğu rozeti
   useEffect(() => {
-    const unsubMsg = p2pService.onMessage((data) => {
-      if (data?.type === 'INCOMING_CALL') {
-        setPendingIncomingCall({
-          mode: data.mode,
-          caller: data.caller || 'Arkadaş',
-          callerPeerId: data.callerPeerId,
-          timestamp: Date.now()
-        });
-      }
-    });
+    if (!ipcRenderer) return;
+    ipcRenderer.send('set-unread-badge', unreadCount > 0 ? { count: unreadCount, dataUrl: drawBadge(unreadCount) } : null);
+  }, [unreadCount]);
 
-    const unsubStream = p2pService.onRemoteStream((peerId, stream, username, mode) => {
-      if (mode === 'video' || (stream && stream.getVideoTracks().length > 0)) {
-        setIsVideoCallOpen(true);
-        setIsVideoMinimized(false);
-      } else {
-        setIsVoiceConnected(true);
-        setIsVoicePanelVisible(true);
-      }
-    });
-
-    return () => {
-      unsubMsg();
-      unsubStream();
-    };
+  // Pencere odak alınca okunmamışları sıfırla (simge modunda değilsek)
+  useEffect(() => {
+    const onFocus = () => { if (!isMinimizedRef.current) setUnreadCount(0); };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, []);
 
+  // Aramaya girince ilgili paneli göster
+  useEffect(() => {
+    if (call.mode === 'voice') setIsVoicePanelVisible(true);
+    if (call.mode === 'video') setIsVideoMinimized(false);
+    if (!call.mode) { setIsVideoDetached(false); setIsVideoMinimized(false); }
+  }, [call.mode]);
+
+  // ——— Arama kontrolleri (sesli ve görüntülü asla aynı anda açık olmaz) ———
   const handleToggleVoiceCall = () => {
-    if (!isVoiceConnected) {
-      if (isVideoCallOpen) handleEndVideoCall();
-      setIsVoiceConnected(true);
-      setIsVoicePanelVisible(true);
-    }
-    else setIsVoicePanelVisible(!isVoicePanelVisible);
+    if (!isVoiceConnected) p2pService.startCall('voice');
+    else setIsVoicePanelVisible(v => !v);
   };
-  const handleEndVoiceCall = () => { setIsVoiceConnected(false); setIsVoicePanelVisible(false); };
+  const handleEndCall = () => p2pService.endCall();
 
   const handleToggleVideoCall = () => {
-    if (!isVideoCallOpen) {
-      if (isVoiceConnected) handleEndVoiceCall();
-      setIsVideoCallOpen(true);
-      setIsVideoMinimized(false);
-    } else if (isVideoMinimized) {
-      setIsVideoMinimized(false);
-    } else {
-      setIsVideoCallOpen(false);
-      setIsVideoMinimized(false);
-      setIsVideoDetached(false);
-    }
+    if (!isVideoCallOpen) p2pService.startCall('video');
+    else if (isVideoMinimized) setIsVideoMinimized(false);
+    else p2pService.endCall();
   };
 
-  const handleVideoMinimize = () => {
-    setIsVideoMinimized(true);
-  };
-
-  const handleEndVideoCall = () => {
-    setIsVideoCallOpen(false);
-    setIsVideoMinimized(false);
-    setIsVideoDetached(false);
-  };
-
-  const handleAcceptIncomingCall = useCallback(() => {
-    if (!pendingIncomingCall) return;
-    if (pendingIncomingCall.mode === 'video') {
-      if (isVoiceConnected) handleEndVoiceCall();
-      setIsVideoCallOpen(true);
-      setIsVideoMinimized(false);
-    } else {
-      if (isVideoCallOpen) handleEndVideoCall();
-      setIsVoiceConnected(true);
-      setIsVoicePanelVisible(true);
-    }
-    setPendingIncomingCall(null);
-  }, [pendingIncomingCall, isVoiceConnected, isVideoCallOpen]);
-
-  const handleDeclineIncomingCall = useCallback(() => {
-    setPendingIncomingCall(null);
-  }, []);
+  const handleJoinCall = (mode, inviterPeerId) => p2pService.joinCall(mode, inviterPeerId);
+  const handleAcceptIncomingCall = () => pendingIncomingCall && p2pService.acceptCall(pendingIncomingCall.peerId);
+  const handleDeclineIncomingCall = () => pendingIncomingCall && p2pService.declineCall(pendingIncomingCall.peerId);
 
   const handleMinimize = useCallback(() => {
     if (minimizeBtnRef.current) {
       const rect = minimizeBtnRef.current.getBoundingClientRect();
-      setEmblemSpawnPos({ x: rect.left + rect.width / 2 - 28, y: rect.top + rect.height / 2 - 28 });
+      setEmblemSpawnPos({ x: rect.left + rect.width / 2 - 22, y: rect.top + rect.height / 2 - 22 });
     }
     setIsMinimized(true);
   }, []);
 
   const handleExpand = useCallback((emblemPos) => {
     if (emblemPos) {
-      setPos({
-        x: Math.max(0, Math.min(window.innerWidth - size.w, emblemPos.x - size.w + 60)),
-        y: Math.max(0, Math.min(window.innerHeight - size.h, emblemPos.y - 10))
-      });
+      setGeom(g => ({
+        ...g,
+        x: clamp(emblemPos.x - g.w + 60, 0, window.innerWidth - g.w),
+        y: clamp(emblemPos.y - 10, 0, window.innerHeight - g.h)
+      }));
     }
     setIsMinimized(false);
     setUnreadCount(0);
-  }, [size]);
+  }, []);
 
-  const handleNewMessageArrival = useCallback(() => {
-    if (isMinimized) setUnreadCount(prev => prev + 1);
+  // Sadece başkalarından gelen mesajlar için çağrılır
+  const handleIncomingMessage = useCallback(() => {
+    if (isMinimizedRef.current || !document.hasFocus()) setUnreadCount(prev => prev + 1);
     if (ipcRenderer) ipcRenderer.send('flash-frame');
-  }, [isMinimized]);
+  }, []);
 
   const onHeaderMouseDown = useCallback((e) => {
-    if (e.target.closest('button') || e.target.closest('input')) return;
+    if (e.button !== 0 || e.target.closest('button, input, textarea, [data-no-drag]')) return;
     e.preventDefault();
-    window.__startDrag?.();
-    document.body.style.cursor = 'grabbing';
-    const offset = { x: e.clientX - pos.x, y: e.clientY - pos.y };
-
+    window.__startDrag?.('grabbing');
+    const offset = { x: e.clientX - geom.x, y: e.clientY - geom.y };
     const onMove = (ev) => {
-      setPos({
-        x: Math.max(0, Math.min(window.innerWidth - totalW, ev.clientX - offset.x)),
-        y: Math.max(0, Math.min(window.innerHeight - 60, ev.clientY - offset.y))
-      });
+      setGeom(g => ({
+        ...g,
+        x: clamp(ev.clientX - offset.x, 0, window.innerWidth - totalW),
+        y: clamp(ev.clientY - offset.y, 0, window.innerHeight - 60)
+      }));
     };
     const onUp = () => {
-      document.body.style.cursor = '';
       window.__endDrag?.();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
-  }, [pos, totalW]);
+  }, [geom.x, geom.y, totalW]);
 
-  const onResizeNMouseDown = useCallback((e) => {
-    e.preventDefault(); e.stopPropagation();
-    window.__startDrag?.();
-    const startY = e.clientY;
-    const sh = size.h;
-    const py = pos.y;
-    document.body.style.cursor = 'n-resize';
-    
-    const onMove = (ev) => {
-      const dy = ev.clientY - startY;
-      const newH = Math.min(MAX_H, Math.max(MIN_H, sh - dy));
-      setSize(prev => ({ ...prev, h: newH }));
-      setPos(prev => ({ ...prev, y: Math.max(0, py + (sh - newH)) }));
-    };
-    const onUp = () => {
-      document.body.style.cursor = '';
-      window.__endDrag?.();
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }, [size, pos]);
-
-  const onResizeSMouseDown = useCallback((e) => {
-    e.preventDefault(); e.stopPropagation();
-    window.__startDrag?.();
-    const startY = e.clientY;
-    const sh = size.h;
-    document.body.style.cursor = 's-resize';
-    
-    const onMove = (ev) => {
-      setSize(prev => ({ ...prev, h: Math.min(MAX_H, Math.max(MIN_H, sh + ev.clientY - startY)) }));
-    };
-    const onUp = () => {
-      document.body.style.cursor = '';
-      window.__endDrag?.();
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }, [size]);
-
-  const onResizeEMouseDown = useCallback((e) => {
-    e.preventDefault(); e.stopPropagation();
-    window.__startDrag?.();
-    const startX = e.clientX;
-    const sw = size.w;
-    document.body.style.cursor = 'e-resize';
-    
-    const onMove = (ev) => {
-      setSize(prev => ({ ...prev, w: Math.min(MAX_W, Math.max(MIN_W, sw + ev.clientX - startX)) }));
-    };
-    const onUp = () => {
-      document.body.style.cursor = '';
-      window.__endDrag?.();
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }, [size]);
-
-  const onResizeWMouseDown = useCallback((e) => {
-    e.preventDefault(); e.stopPropagation();
-    window.__startDrag?.();
-    const startX = e.clientX;
-    const sw = size.w;
-    const px = pos.x;
-    document.body.style.cursor = 'w-resize';
-    
-    const onMove = (ev) => {
-      const dx = ev.clientX - startX;
-      const newW = Math.min(MAX_W, Math.max(MIN_W, sw - dx));
-      setSize(prev => ({ ...prev, w: newW }));
-      setPos(prev => ({ ...prev, x: Math.max(0, px + (sw - newW)) }));
-    };
-    const onUp = () => {
-      document.body.style.cursor = '';
-      window.__endDrag?.();
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }, [size, pos]);
-
-  const onResizeNEMouseDown = useCallback((e) => {
-    e.preventDefault(); e.stopPropagation();
-    window.__startDrag?.();
-    const startX = e.clientX, startY = e.clientY, sw = size.w, sh = size.h, py = pos.y;
-    document.body.style.cursor = 'nesw-resize';
-    const onMove = (ev) => {
-      const dy = ev.clientY - startY;
-      const newH = Math.min(MAX_H, Math.max(MIN_H, sh - dy));
-      setSize(prev => ({ ...prev, w: Math.min(MAX_W, Math.max(MIN_W, sw + ev.clientX - startX)), h: newH }));
-      setPos(prev => ({ ...prev, y: Math.max(0, py + (sh - newH)) }));
-    };
-    const onUp = () => { document.body.style.cursor = ''; window.__endDrag?.(); window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }, [size, pos]);
-
-  const onResizeNWMouseDown = useCallback((e) => {
-    e.preventDefault(); e.stopPropagation();
-    window.__startDrag?.();
-    const startX = e.clientX, startY = e.clientY, sw = size.w, sh = size.h, px = pos.x, py = pos.y;
-    document.body.style.cursor = 'nwse-resize';
-    const onMove = (ev) => {
-      const dx = ev.clientX - startX;
-      const dy = ev.clientY - startY;
-      const newW = Math.min(MAX_W, Math.max(MIN_W, sw - dx));
-      const newH = Math.min(MAX_H, Math.max(MIN_H, sh - dy));
-      setSize(prev => ({ ...prev, w: newW, h: newH }));
-      setPos(prev => ({ ...prev, x: Math.max(0, px + (sw - newW)), y: Math.max(0, py + (sh - newH)) }));
-    };
-    const onUp = () => { document.body.style.cursor = ''; window.__endDrag?.(); window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }, [size, pos]);
-
-  const onResizeSEMouseDown = useCallback((e) => {
-    e.preventDefault(); e.stopPropagation();
-    window.__startDrag?.();
-    const startX = e.clientX, startY = e.clientY, sw = size.w, sh = size.h;
-    document.body.style.cursor = 'nwse-resize';
-    const onMove = (ev) => setSize({
-      w: Math.min(MAX_W, Math.max(MIN_W, sw + ev.clientX - startX)),
-      h: Math.min(MAX_H, Math.max(MIN_H, sh + ev.clientY - startY))
-    });
-    const onUp = () => { document.body.style.cursor = ''; window.__endDrag?.(); window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }, [size]);
-
-  const onResizeSWMouseDown = useCallback((e) => {
-    e.preventDefault(); e.stopPropagation();
-    window.__startDrag?.();
-    const startX = e.clientX, startY = e.clientY, sw = size.w, sh = size.h, px = pos.x;
-    document.body.style.cursor = 'nesw-resize';
-    const onMove = (ev) => {
-      const dx = ev.clientX - startX;
-      const newW = Math.min(MAX_W, Math.max(MIN_W, sw - dx));
-      setSize({ w: newW, h: Math.min(MAX_H, Math.max(MIN_H, sh + ev.clientY - startY)) });
-      setPos(prev => ({ ...prev, x: Math.max(0, px + (sw - newW)) }));
-    };
-    const onUp = () => { document.body.style.cursor = ''; window.__endDrag?.(); window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }, [size, pos]);
+  const videoOverlayProps = {
+    user,
+    call,
+    onToggleDetached: setIsVideoDetached,
+    onClose: handleEndCall,
+    onMinimize: () => setIsVideoMinimized(true),
+    currentTheme,
+    onSendVideoInviteToChat: () => window.dispatchEvent(new CustomEvent('chiclet-send-call-invite', { detail: 'video' })),
+  };
 
   return (
     <>
-      {/* Chat minimized — show emblem */}
+      {/* Tüm uzak sesler tek yerden çalınır (panel gizlense de ses kesilmez, çift ses olmaz) */}
+      {call.remotes.map(r => (
+        <RemoteAudio key={r.peerId} stream={r.stream} muted={call.deafened} />
+      ))}
+
       {isMinimized && (
         <HudEmblemWidget
           onExpand={handleExpand}
@@ -377,22 +237,25 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
         />
       )}
 
-      {/* Main window — hidden with display:none, NOT unmounted → messages preserved */}
+      {/* Ana pencere — display:none ile gizlenir, unmount edilmez → mesajlar korunur */}
       <div
         data-chiclet="true"
-        ref={windowRef}
+        className="chiclet-window"
+        onMouseDown={() => { if (unreadCount) setUnreadCount(0); }}
         style={{
           display: isMinimized ? 'none' : 'flex',
           position: 'fixed',
-          left: `${pos.x}px`,
-          top: `${pos.y}px`,
+          left: `${geom.x}px`,
+          top: `${geom.y}px`,
           width: `${totalW}px`,
-          height: `${size.h}px`,
+          height: `${geom.h}px`,
           background: `rgba(254, 205, 214, ${opacity})`,
-          border: '2px solid #000000',
-          boxShadow: isPinned
-            ? '0 14px 40px rgba(0,0,0,0.22), 0 0 0 2px #5bc8f5'
-            : '0 12px 36px rgba(0,0,0,0.18)',
+          // Şeffaflık 0'a inince gölge de kaybolur, sadece ince çerçeve kalır (pencerenin yeri belli olsun)
+          border: `2px solid rgba(0,0,0,${Math.max(0.35, opacity)})`,
+          boxShadow: [
+            opacity > 0.05 ? `0 12px 36px rgba(0,0,0,${(0.18 * opacity).toFixed(3)})` : null,
+            isPinned ? '0 0 0 2px #5bc8f5' : null
+          ].filter(Boolean).join(', ') || 'none',
           borderRadius: '18px',
           flexDirection: 'row',
           overflow: 'hidden',
@@ -400,28 +263,35 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
           pointerEvents: 'auto',
           transition: 'width 0.28s cubic-bezier(0.16, 1, 0.3, 1)',
           userSelect: 'none',
+          boxSizing: 'border-box',
         }}
       >
-        {/* LEFT: Chat area */}
+        {/* SOL: Sohbet alanı */}
         <div style={{
-          width: `${size.w}px`, height: '100%',
+          width: `${geom.w - 4}px`, height: '100%',
           display: 'flex', flexDirection: 'column',
-          position: 'relative', flexShrink: 0
+          position: 'relative', flexShrink: 0, minWidth: 0
         }}>
 
-          {/* Header — mini mode: thin drag strip */}
           {isMiniMode ? (
             <div
               onMouseDown={onHeaderMouseDown}
               style={{
-                height: '12px', cursor: 'grab', flexShrink: 0,
-                background: 'rgba(255,255,255,0.06)',
-                borderBottom: '1px solid rgba(255,255,255,0.06)',
+                height: '22px', cursor: 'grab', flexShrink: 0,
+                background: '#F3A6BA',
+                borderBottom: '1px solid #000',
                 position: 'relative', zIndex: 2,
                 display: 'flex', alignItems: 'center', justifyContent: 'center'
               }}
             >
-              <div style={{ width: '28px', height: '2px', borderRadius: '2px', background: 'rgba(255,255,255,0.2)' }} />
+              <div style={{ width: '32px', height: '3px', borderRadius: '2px', background: 'rgba(0,0,0,0.35)' }} />
+              <button
+                ref={minimizeBtnRef}
+                onClick={handleMinimize}
+                title="Simge Moduna Küçült"
+                className="chiclet-mini-btn"
+                style={{ position: 'absolute', right: 6, top: 3 }}
+              >−</button>
             </div>
           ) : (
             <div onMouseDown={onHeaderMouseDown} style={{ cursor: 'grab', position: 'relative', zIndex: 2, flexShrink: 0 }}>
@@ -431,6 +301,7 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
                 minimizeBtnRef={minimizeBtnRef}
                 onMinimizeToEmblem={handleMinimize}
                 user={user} onLogout={onLogout}
+                onExportChat={() => exportChatRef.current?.()}
                 currentTheme={currentTheme}
                 onOpenThemeStudio={onOpenThemeStudio}
                 onToggleVoiceCall={handleToggleVoiceCall}
@@ -438,43 +309,44 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
                 isVoicePanelVisible={isVoicePanelVisible}
                 onToggleVideoCall={handleToggleVideoCall}
                 isVideoCallOpen={isVideoCallOpen}
+                compact={isCompact}
+                windowPos={geom}
+                windowSize={geom}
               />
             </div>
           )}
 
-          {/* Voice call bar */}
-          {isVoiceConnected && (
+          {isVoiceConnected && isVoicePanelVisible && (
             <div style={{ position: 'relative', zIndex: 1, flexShrink: 0 }}>
               <VoiceCallBar
-                user={user} isVisible={isVoicePanelVisible}
-                onEndCall={handleEndVoiceCall}
+                user={user}
+                call={call}
+                compact={isCompact}
+                onEndCall={handleEndCall}
                 onMinimizePanel={() => setIsVoicePanelVisible(false)}
-                onSendVoiceInviteToChat={() => sendVoiceInviteToChatRef.current?.()}
-                onSwitchToVideo={handleToggleVideoCall}
+                onSendVoiceInviteToChat={() => window.dispatchEvent(new CustomEvent('chiclet-send-call-invite', { detail: 'voice' }))}
+                onSwitchToVideo={() => p2pService.startCall('video')}
               />
             </div>
           )}
 
-          {/* Chat */}
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', position: 'relative', zIndex: 1, minHeight: 0 }}>
             <ChatView
               user={user} currentTheme={currentTheme} isMiniMode={isMiniMode}
               opacity={opacity}
-              isVoiceConnected={isVoiceConnected}
+              callMode={call.mode}
               isVoicePanelVisible={isVoicePanelVisible}
-              onJoinVoiceCall={() => { setIsVoiceConnected(true); setIsVoicePanelVisible(true); }}
-              onRegisterSendVoiceInvite={(fn) => { sendVoiceInviteToChatRef.current = fn; }}
-              isVideoCallOpen={isVideoCallOpen}
-              onJoinVideoCall={handleToggleVideoCall}
-              onRegisterSendVideoInvite={(fn) => { sendVideoInviteToChatRef.current = fn; }}
-              onNewMessageArrival={handleNewMessageArrival}
+              onShowVoicePanel={() => setIsVoicePanelVisible(true)}
+              onJoinCall={handleJoinCall}
+              onIncomingMessage={handleIncomingMessage}
+              onRegisterExport={(fn) => { exportChatRef.current = fn; }}
               pendingIncomingCall={pendingIncomingCall}
               onAcceptIncomingCall={handleAcceptIncomingCall}
               onDeclineIncomingCall={handleDeclineIncomingCall}
             />
           </div>
 
-          {/* Video tab — visible only when video is minimized */}
+          {/* Küçültülmüş görüntülü arama sekmesi */}
           {isVideoCallOpen && isVideoMinimized && (
             <div
               onClick={() => setIsVideoMinimized(false)}
@@ -488,69 +360,34 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 cursor: 'pointer', zIndex: 25,
               }}
-              onMouseEnter={e => e.currentTarget.style.background = 'rgba(34,197,94,0.55)'}
-              onMouseLeave={e => e.currentTarget.style.background = 'rgba(34,197,94,0.35)'}
             >
-              <Video size={9} color="#4ade80" />
+              <Video size={9} color="#16a34a" />
             </div>
           )}
-
-          {/* North */}
-          <div onMouseDown={onResizeNMouseDown} style={{ position: 'absolute', top: -3, left: 10, right: 10, height: 6, cursor: 'n-resize', zIndex: 30 }} />
-          {/* South */}
-          <div onMouseDown={onResizeSMouseDown} style={{ position: 'absolute', bottom: -3, left: 10, right: 10, height: 6, cursor: 's-resize', zIndex: 30 }} />
-          {/* East */}
-          <div onMouseDown={onResizeEMouseDown} style={{ position: 'absolute', top: 10, right: -3, bottom: 10, width: 6, cursor: 'e-resize', zIndex: 30 }} />
-          {/* West */}
-          <div onMouseDown={onResizeWMouseDown} style={{ position: 'absolute', top: 10, left: -3, bottom: 10, width: 6, cursor: 'w-resize', zIndex: 30 }} />
-          {/* NE */}
-          <div onMouseDown={onResizeNEMouseDown} style={{ position: 'absolute', top: -3, right: -3, width: 12, height: 12, cursor: 'nesw-resize', zIndex: 31 }} />
-          {/* NW */}
-          <div onMouseDown={onResizeNWMouseDown} style={{ position: 'absolute', top: -3, left: -3, width: 12, height: 12, cursor: 'nwse-resize', zIndex: 31 }} />
-
-          {/* SE resize */}
-          <div onMouseDown={onResizeSEMouseDown}
-            style={{ position: 'absolute', bottom: 0, right: 0, width: '20px', height: '20px', cursor: 'nwse-resize', zIndex: 30 }}>
-            <svg width="10" height="10" viewBox="0 0 10 10" style={{ position: 'absolute', bottom: 4, right: 4 }}>
-              <line x1="2" y1="9" x2="9" y2="2" stroke="rgba(255,255,255,0.3)" strokeWidth="1.5" strokeLinecap="round" opacity="0.7"/>
-              <line x1="5" y1="9" x2="9" y2="5" stroke="rgba(255,255,255,0.3)" strokeWidth="1.5" strokeLinecap="round" opacity="0.7"/>
-            </svg>
-          </div>
-          {/* SW resize */}
-          <div onMouseDown={onResizeSWMouseDown}
-            style={{ position: 'absolute', bottom: 0, left: 0, width: '20px', height: '20px', cursor: 'nesw-resize', zIndex: 30 }}>
-            <svg width="10" height="10" viewBox="0 0 10 10" style={{ position: 'absolute', bottom: 4, left: 4 }}>
-              <line x1="8" y1="9" x2="1" y2="2" stroke="rgba(255,255,255,0.3)" strokeWidth="1.5" strokeLinecap="round" opacity="0.7"/>
-              <line x1="5" y1="9" x2="1" y2="5" stroke="rgba(255,255,255,0.3)" strokeWidth="1.5" strokeLinecap="round" opacity="0.7"/>
-            </svg>
-          </div>
         </div>
 
-        {/* RIGHT: Video panel — docked */}
-        {isDockedVideo && (
-          <VideoCallOverlay
-            user={user} isOpen={true}
-            isDetached={false}
-            onToggleDetached={setIsVideoDetached}
-            onClose={handleEndVideoCall}
-            onMinimize={handleVideoMinimize}
-            currentTheme={currentTheme}
-            onSendVideoInviteToChat={() => sendVideoInviteToChatRef.current?.()}
+        {/* SAĞ: Görüntülü panel (yapışık) */}
+        {isDockedVideo && <VideoCallOverlay {...videoOverlayProps} isDetached={false} />}
+
+        {/* Boyutlandırma tutamakları — üzerine gelince kenar belirginleşir */}
+        {RESIZE_HANDLES.map(hd => (
+          <div
+            key={hd.dir}
+            className={`chiclet-resize chiclet-resize-${hd.dir}`}
+            onMouseDown={(e) => startResize(e, hd.dir, geom, (g) => setGeom(g))}
+            style={{ position: 'absolute', zIndex: 40, cursor: `${hd.dir}-resize`, ...hd.style }}
           />
-        )}
+        ))}
+        {/* Sağ alt köşe tutamak simgesi */}
+        <svg width="12" height="12" viewBox="0 0 10 10" style={{ position: 'absolute', bottom: 4, right: 4, pointerEvents: 'none', zIndex: 39 }}>
+          <line x1="2" y1="9" x2="9" y2="2" stroke="rgba(0,0,0,0.45)" strokeWidth="1.3" strokeLinecap="round" />
+          <line x1="5.5" y1="9" x2="9" y2="5.5" stroke="rgba(0,0,0,0.45)" strokeWidth="1.3" strokeLinecap="round" />
+        </svg>
       </div>
 
-      {/* DETACHED mode */}
+      {/* AYRILMIŞ mod */}
       {isVideoCallOpen && !isVideoMinimized && isVideoDetached && (
-        <VideoCallOverlay
-          user={user} isOpen={true}
-          isDetached={true}
-          onToggleDetached={setIsVideoDetached}
-          onClose={handleEndVideoCall}
-          onMinimize={handleVideoMinimize}
-          currentTheme={currentTheme}
-          onSendVideoInviteToChat={() => sendVideoInviteToChatRef.current?.()}
-        />
+        <VideoCallOverlay {...videoOverlayProps} isDetached={true} />
       )}
     </>
   );

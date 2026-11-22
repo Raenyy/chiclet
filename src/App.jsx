@@ -3,73 +3,75 @@ import LoginScreen from './components/LoginScreen.jsx';
 import ChatWindow from './components/ChatWindow.jsx';
 import HudEmblemWidget from './components/HudEmblemWidget.jsx';
 import ThemeStudioModal from './components/ThemeStudioModal.jsx';
+import { p2pService } from './services/P2PService';
 import { resolveTheme, getActiveThemeId, setActiveThemeId, broadcastThemeChange, subscribeToThemeChanges } from './services/ThemeService';
 
 let ipcRenderer = null;
 try { ipcRenderer = window.require('electron').ipcRenderer; } catch (_) {}
 
-function initMousePassthrough() {
-  if (!ipcRenderer) return;
+/*
+ * Etkileşim bölgesi: data-chiclet işaretli tüm öğelerin ekran dikdörtgenleri
+ * ana sürece gönderilir; ana süreç pencereyi bu şekle kırpar (setShape).
+ * Şekil dışı = işletim sistemi seviyesinde tamamen arkadaki uygulama.
+ * Sürükleme/boyutlandırma sırasında öğe şeklin dışına çıkabileceği için
+ * geçici olarak tüm ekran etkileşimli yapılır.
+ */
+const SHAPE_PAD = 14; // gölgelerin kırpılmaması için
 
-  // Başlangıçta pencere tamamen click-through.
-  // { forward: true } ile Electron mouse olaylarını yine pencereye gönderir
-  // ama DWM'e "bu pencere tıklanamaz" der. Böylece arka plan uygulamaları etkilenmez.
-  let isIgnoring = true;
-  ipcRenderer.send('set-ignore-mouse', true);
-
-  // Son bilinen durum — yalnızca değiştiğinde IPC gönderilir
-  let pendingState = null;   // null = güncelleme yok, true/false = gönderilecek değer
-  let rafId = null;
-
-  const flushState = () => {
-    rafId = null;
-    if (pendingState === null) return;
-    const wantIgnore = pendingState;
-    pendingState = null;
-    if (wantIgnore === isIgnoring) return;  // zaten bu durumdayız — IPC yok
-    isIgnoring = wantIgnore;
-    ipcRenderer.send('set-ignore-mouse', wantIgnore);
-  };
-
-  const scheduleFlush = (newIgnore) => {
-    pendingState = newIgnore;
-    if (rafId === null) {
-      rafId = requestAnimationFrame(flushState);
-    }
-  };
-
-  const checkMouse = (x, y) => {
-    if (window.__isDragging) return;
-    const el = document.elementFromPoint(x, y);
-    const overChiclet = !!(el && el.closest('[data-chiclet]'));
-    scheduleFlush(!overChiclet);
-  };
-
-  window.__startDrag = () => {
-    window.__isDragging = true;
-    scheduleFlush(false);  // sürükleme sırasında tıklanabilir
-  };
-
-  window.__endDrag = () => {
-    window.__isDragging = false;
-    setTimeout(() => {
-      checkMouse(window.__lastX ?? -1, window.__lastY ?? -1);
-    }, 30);
-  };
-
-  // Throttle: 150ms — DWM compositor'a nefes aldırır
-  let lastCall = 0;
-  const THROTTLE_MS = 150;
-
-  window.addEventListener('mousemove', (e) => {
-    const now = Date.now();
-    if (now - lastCall < THROTTLE_MS) return;
-    lastCall = now;
-    window.__lastX = e.clientX;
-    window.__lastY = e.clientY;
-    checkMouse(e.clientX, e.clientY);
-  }, { passive: true });
+function collectShape() {
+  if (window.__isDragging) {
+    return [{ x: 0, y: 0, w: window.innerWidth, h: window.innerHeight }];
+  }
+  const rects = [];
+  document.querySelectorAll('[data-chiclet]').forEach(el => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return;
+    rects.push({
+      x: Math.round(r.left - SHAPE_PAD), y: Math.round(r.top - SHAPE_PAD),
+      w: Math.round(r.width + SHAPE_PAD * 2), h: Math.round(r.height + SHAPE_PAD * 2)
+    });
+  });
+  return rects;
 }
+
+let lastShapeKey = '';
+function syncShape() {
+  if (!ipcRenderer) return;
+  const rects = collectShape();
+  const key = JSON.stringify(rects);
+  if (key === lastShapeKey) return;
+  lastShapeKey = key;
+  ipcRenderer.send('set-shape', rects);
+}
+window.__syncShape = syncShape;
+
+if (ipcRenderer) {
+  // Ucuz bir ölçüm (birkaç öğe); sadece değişince IPC gönderilir.
+  setInterval(syncShape, 100);
+  window.addEventListener('mouseup', () => requestAnimationFrame(syncShape));
+
+  // Yazı alanına tıklanınca klavye odağı iste; diğer tıklamalar odağı çalmaz.
+  window.addEventListener('mousedown', (e) => {
+    if (e.target.closest?.('input, textarea, [contenteditable="true"]')) {
+      ipcRenderer.send('request-focus');
+    }
+  }, true);
+}
+
+window.__isDragging = false;
+// Sürükleme/boyutlandırma: imleç tüm sayfada sabitlenir (grabbing / x-resize)
+window.__startDrag = (cursor = 'grabbing') => {
+  window.__isDragging = true;
+  document.body.style.cursor = cursor;
+  document.body.classList.add('chiclet-dragging');
+  syncShape();
+};
+window.__endDrag = () => {
+  window.__isDragging = false;
+  document.body.style.cursor = '';
+  document.body.classList.remove('chiclet-dragging');
+  requestAnimationFrame(syncShape);
+};
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -78,20 +80,6 @@ export default function App() {
   const [themeStudioInitialView, setThemeStudioInitialView] = useState('quick');
   const [isLoginMinimized, setIsLoginMinimized] = useState(false);
   const [loginEmblemPos, setLoginEmblemPos] = useState(null);
-
-  useEffect(() => {
-    initMousePassthrough();
-    const handleGlobalMouseDown = (e) => {
-      const el = document.elementFromPoint(e.clientX, e.clientY);
-      // Sadece bir metin alanına (input/textarea) tıklandığında işletim sistemi odağını al
-      // Bu sayede butonlara tıklarken veya pencereyi taşırken arka plandaki oyunlar alta atılmaz
-      if (el && el.closest('input, textarea, [contenteditable="true"]')) {
-        if (ipcRenderer) ipcRenderer.send('focus-window');
-      }
-    };
-    window.addEventListener('mousedown', handleGlobalMouseDown);
-    return () => window.removeEventListener('mousedown', handleGlobalMouseDown);
-  }, []);
 
   useEffect(() => {
     const unsubscribe = subscribeToThemeChanges((newTheme) => {
@@ -129,7 +117,7 @@ export default function App() {
         <ChatWindow
           user={currentUser}
           currentTheme={currentTheme}
-          onLogout={() => setCurrentUser(null)}
+          onLogout={() => { p2pService.destroy(); setCurrentUser(null); }}
           onOpenThemeStudio={() => handleOpenThemeStudio('quick')}
         />
       ) : (

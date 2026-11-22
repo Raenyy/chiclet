@@ -258,3 +258,38 @@ body, html {
   display: inline-block;
   transform-origin: center bottom;
 }
+/* ——— Sürükleme / boyutlandırma ——— */
+/* Sürüklerken imleç her yerde aynı kalsın (grabbing / x-resize) ve animasyon takılmasın */
+body.chiclet-dragging * { cursor: inherit !important; user-select: none !important; }
+body.chiclet-dragging [data-chiclet] { transition: none !important; }
+
+/* Kenar tutamakları: üzerine gelince nereden boyutlandırılacağı görünsün */
+.chiclet-resize { background: transparent; transition: background 0.12s ease; }
+.chiclet-resize:hover,
+body.chiclet-dragging .chiclet-resize:active { background: rgba(91, 200, 245, 0.55); }
+.chiclet-resize-n:hover, .chiclet-resize-n:active { border-radius: 0 0 4px 4px; }
+.chiclet-resize-s:hover, .chiclet-resize-s:active { border-radius: 4px 4px 0 0; }
+.chiclet-resize-ne:hover, .chiclet-resize-nw:hover,
+.chiclet-resize-se:hover, .chiclet-resize-sw:hover { background: rgba(91, 200, 245, 0.7); }
+.chiclet-resize-nw { border-top-left-radius: 16px; }
+.chiclet-resize-ne { border-top-right-radius: 16px; }
+.chiclet-resize-sw { border-bottom-left-radius: 16px; }
+.chiclet-resize-se { border-bottom-right-radius: 16px; }
+
+.chiclet-mini-btn {
+  width: 16px; height: 16px; padding: 0; line-height: 1;
+  background: #F7D797; border: 1px solid #000; border-radius: 5px;
+  font-size: 12px; font-weight: 900; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+
+/* Yazıyor... göstergesi */
+@keyframes chicletTypingDot { 0%, 60%, 100% { opacity: 0.25; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+.chiclet-typing-dot { width: 6px; height: 6px; border-radius: 50%; background: #333; display: inline-block; animation: chicletTypingDot 1.2s infinite; }
+
+/* Yanıtlanabilir mesaj vurgusu */
+.chiclet-msg { transition: transform 0.12s ease; }
+.chiclet-msg:hover .chiclet-reply-hint { opacity: 1; }
+.chiclet-reply-hint { opacity: 0; transition: opacity 0.12s ease; }
+@keyframes chicletFlash { 0% { box-shadow: 0 0 0 3px #5bc8f5; } 100% { box-shadow: 0 0 0 0 transparent; } }
+.chiclet-msg-flash > div:last-child { animation: chicletFlash 1.2s ease-out; }
