@@ -4,6 +4,8 @@ import { askRealAi } from '../services/AiBotService';
 import { subscribeToThemeChanges } from '../services/ThemeService';
 import { p2pService, newId } from '../services/P2PService';
 import InviteModal from './InviteModal.jsx';
+import PngIcon from './PngIcon.jsx';
+import EmojiIcon from '../assets/EmojiIcon.png';
 
 const EMOJI_CATEGORIES = [
   { id: 'smileys', name: '😀 Duygular', icon: '😀', emojis: ['😀','😃','😄','😁','😆','😅','😂','🤣','😊','😇','🙂','🙃','😉','😌','😍','🥰','😘','😗','😙','😚','😋','😛','😜','🤪','😝','🤑','🤗','🤭','🤫','🤔','🤐','🤨','😐','😑','😶','😏','😒','🙄','😬','🤥','😔','😪','🤤','😴','😷','🤒','🤕','🤢','🤮','🤧','🥵','🥶','🥴','😵','🤯','🤠','🥳','🥸','😎','🤓','🧐','😕','😟','🙁','😮','😯','😲','😳','🥺','😦','😧','😨','😰','😥','😢','😭','😱','😖','😣','😞','😓','😩','😫','🥱','😤','😡','😠','🤬','😈','👿','💀','💩','🤡','👹','👺','👻','👽','👾','🤖'] },
@@ -568,7 +570,7 @@ export default function ChatView({
           onMouseDown={e => { e.currentTarget.style.transform = 'translateY(1px) scale(0.96)'; e.currentTarget.style.boxShadow = '0px 0px 2px rgba(0,0,0,0.15)'; }}
           onMouseUp={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '1px 3px 6px rgba(0,0,0,0.20)'; }}
         >
-          😄
+          <PngIcon src={EmojiIcon} size={15} />
         </button>
         <button
           ref={stickerBtnRef}

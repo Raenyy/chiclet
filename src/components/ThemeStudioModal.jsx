@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import PngIcon from './PngIcon.jsx';
 import {
   PRESET_THEMES,
   getSavedCustomThemes,
@@ -661,7 +662,7 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
                   onMouseLeave={onHoverOut}
                   onMouseDown={onMouseDownAnim}
                 >
-                  <img src={SohbetiGizleIcon} alt="" style={{ width: 14, height: 14, objectFit: 'contain' }} />
+                  <PngIcon src={SohbetiGizleIcon} size={14} />
                   <span>{showLivePreview ? 'Sohbeti gizle' : 'Sohbeti göster'}</span>
                 </button>
               </div>
@@ -780,7 +781,7 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
                     onMouseLeave={onHoverOut}
                     onMouseDown={onMouseDownAnim}
                   >
-                    <img src={CizimIcon} alt="" style={{ width: 15, height: 15, objectFit: 'contain' }} />
+                    <PngIcon src={CizimIcon} size={15} />
                     <span>Fırça</span>
                   </button>
 
@@ -807,7 +808,7 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
                     onMouseLeave={onHoverOut}
                     onMouseDown={onMouseDownAnim}
                   >
-                    <img src={SilgiIcon} alt="" style={{ width: 14, height: 14, objectFit: 'contain' }} />
+                    <PngIcon src={SilgiIcon} size={14} />
                     <span>Silgi</span>
                   </button>
 
@@ -834,7 +835,7 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
                     onMouseLeave={onHoverOut}
                     onMouseDown={onMouseDownAnim}
                   >
-                    <img src={EmojiIcon} alt="" style={{ width: 14, height: 14, objectFit: 'contain' }} />
+                    <PngIcon src={EmojiIcon} size={14} />
                     <span>Çıkartma</span>
                   </button>
                 </div>
@@ -965,7 +966,7 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
                   onMouseLeave={onHoverOut}
                   onMouseDown={onMouseDownAnim}
                 >
-                  <img src={GeriAlIcon} alt="" style={{ width: 13, height: 13, objectFit: 'contain' }} />
+                  <PngIcon src={GeriAlIcon} size={13} />
                   <span>Geri al</span>
                 </button>
 
@@ -993,7 +994,7 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
                   onMouseLeave={onHoverOut}
                   onMouseDown={onMouseDownAnim}
                 >
-                  <img src={FotografEkleIcon} alt="" style={{ width: 13, height: 13, objectFit: 'contain' }} />
+                  <PngIcon src={FotografEkleIcon} size={13} />
                   <span>Fotoğraf</span>
                 </button>
 
@@ -1021,7 +1022,7 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
                   onMouseLeave={onHoverOut}
                   onMouseDown={onMouseDownAnim}
                 >
-                  <img src={TemizleIcon} alt="" style={{ width: 13, height: 13, objectFit: 'contain' }} />
+                  <PngIcon src={TemizleIcon} size={13} />
                   <span>Temizle</span>
                 </button>
               </div>

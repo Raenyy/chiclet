@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import PngIcon from './PngIcon.jsx';
 import { createPortal } from 'react-dom';
 import { LayoutGrid } from 'lucide-react';
 import { p2pService } from '../services/P2PService';
@@ -165,13 +166,13 @@ export default function VideoCallOverlay({
           <button onClick={() => p2pService.setMicMuted(!isMicMuted)} title={isMicMuted ? 'Mikrofonu Aç' : 'Mikrofonu Kapat'}
             style={{ flex: 1, height: 26, background: isMicMuted ? '#fecaca' : '#D9D9D9', borderRadius: 8, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3, fontSize: 10, fontFamily: 'Poppins', fontWeight: '600', transition: 'transform 0.1s ease' }}
             {...hoverUp}>
-            <img src={MikrofonIcon} alt="" style={{ width: 11, height: 11, objectFit: 'contain' }} />
+            <PngIcon src={MikrofonIcon} size={13} />
             <span>{isMicMuted ? 'Sessiz' : 'Mikrofon'}</span>
           </button>
           <button onClick={() => p2pService.setCamOn(!isCamOn)} title={isCamOn ? 'Kamerayı Kapat' : 'Kamerayı Aç'}
             style={{ flex: 1, height: 26, background: !isCamOn ? '#fecaca' : '#D9D9D9', borderRadius: 8, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3, fontSize: 10, fontFamily: 'Poppins', fontWeight: '600', transition: 'transform 0.1s ease' }}
             {...hoverUp}>
-            <img src={KameraIcon} alt="" style={{ width: 11, height: 11, objectFit: 'contain' }} />
+            <PngIcon src={KameraIcon} size={13} />
             <span>{isCamOn ? 'Kamera' : 'Kapalı'}</span>
           </button>
           <button onClick={handleInviteToChat} title="Davet"

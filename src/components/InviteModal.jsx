@@ -218,7 +218,7 @@ export default function InviteModal({ user, onClose }) {
                 value={targetRoomCode}
                 onChange={(e) => setTargetRoomCode(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleConnect()}
-                placeholder="Örn: chic_mert_8491"
+                placeholder="Örn: chic-ab12-cd34"
                 style={{
                   flex: 1,
                   padding: '7px 10px',

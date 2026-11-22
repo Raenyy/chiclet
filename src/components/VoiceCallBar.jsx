@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import PngIcon from './PngIcon.jsx';
 import { p2pService } from '../services/P2PService';
 import { useSpeaking } from '../services/useSpeaking';
 import MikrofonIcon from '../assets/MikrofonIcon.png';
@@ -94,15 +95,15 @@ export default function VoiceCallBar({ user, call, compact = false, onEndCall, o
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', flexWrap: 'nowrap' }}>
         <button onClick={() => p2pService.setMicMuted(!call.micMuted)} title={call.micMuted ? 'Mikrofonu Aç' : 'Mikrofonu Kapat'} style={pillBtn(call.micMuted)}>
-          <img src={MikrofonIcon} alt="" style={{ width: 12, height: 12, objectFit: 'contain', opacity: call.micMuted ? 0.5 : 1 }} />
+          <PngIcon src={MikrofonIcon} size={13} dim={call.micMuted} />
           <Label>{call.micMuted ? 'Kapalı' : 'Mikrofon'}</Label>
         </button>
         <button onClick={() => p2pService.setDeafened(!call.deafened)} title={call.deafened ? 'Sesi Aç' : 'Herkesi Sustur'} style={pillBtn(call.deafened)}>
-          <img src={KulaklikIcon} alt="" style={{ width: 12, height: 12, objectFit: 'contain', opacity: call.deafened ? 0.5 : 1 }} />
+          <PngIcon src={KulaklikIcon} size={13} dim={call.deafened} />
           <Label>{call.deafened ? 'Sessiz' : 'Kulaklık'}</Label>
         </button>
         <button onClick={onSwitchToVideo} title="Görüntülüye Geç (sesli arama kapanır)" style={pillBtn(false)}>
-          <img src={KameraIcon} alt="" style={{ width: 12, height: 12, objectFit: 'contain' }} />
+          <PngIcon src={KameraIcon} size={13} />
           <Label>Kamera</Label>
         </button>
         <button onClick={handleInviteToChat} title="Odaya sesli sohbet daveti gönder" style={pillBtn(false, { background: '#e6d3d9' })}>

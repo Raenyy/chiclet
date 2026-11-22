@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import PngIcon from './PngIcon.jsx';
 import chicletLogo from '../assets/ChicletLogoNew.jpg';
 import KameraIcon from '../assets/KameraIcon.png';
 import SabitlemeIcon from '../assets/SabitlemeIcon.png';
@@ -91,17 +92,17 @@ export default function HeaderBar({
       <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexShrink: 0, marginLeft: 'auto' }}>
         {/* Ses butonu */}
         <IconBtn onClick={onToggleVoiceCall} title={isVoiceConnected ? 'Ses Paneli' : 'Sesli Arama'} bg={isVoiceConnected ? '#A2E5FF' : 'rgba(252,237,241,0.99)'} active={isVoiceConnected}>
-          <img src={AramaIcon} alt="Ses" style={{ width: 16, height: 16, objectFit: 'contain' }} />
+          <PngIcon src={AramaIcon} size={16} />
         </IconBtn>
 
         {/* Kamera butonu */}
         <IconBtn onClick={onToggleVideoCall} title={isVideoCallOpen ? 'Kamerayı Kapat' : 'Kamera Aç'} bg={isVideoCallOpen ? '#A2E5FF' : '#FCEDF1'} active={isVideoCallOpen}>
-          <img src={KameraIcon} alt="Kamera" style={{ width: 16, height: 16, objectFit: 'contain' }} />
+          <PngIcon src={KameraIcon} size={16} />
         </IconBtn>
 
         {/* Sabitle butonu */}
         <IconBtn onClick={() => setIsPinned(!isPinned)} title={isPinned ? 'Sabitlemeyi Kaldır' : 'Sabitle'} bg={isPinned ? '#A2E5FF' : '#FCEDF1'} active={isPinned}>
-          <img src={SabitlemeIcon} alt="Sabitle" style={{ width: 16, height: 16, objectFit: 'contain' }} />
+          <PngIcon src={SabitlemeIcon} size={16} />
         </IconBtn>
 
         {/* Tema butonu */}
