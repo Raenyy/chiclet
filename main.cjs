@@ -1,4 +1,5 @@
-const { app, BrowserWindow, ipcMain, screen, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, nativeImage, safeStorage } = require('electron');
+const fs = require('fs');
 const path = require('path');
 
 let mainWindow;
@@ -149,6 +150,22 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('wm-window-animations-disabled');
 // NOT: 'disable-gpu-vsync' kaldırıldı — vsync kapalıyken Chiclet sınırsız FPS'te
 // çizim yapıp GPU'yu oyun/video ile paylaşırken takılmalara yol açıyordu.
+
+// ——— @ai anahtarı ———
+// Kişinin kendi Groq anahtarı, Windows hesabına bağlı şifrelemeyle bu bilgisayarda durur.
+const aiKeyFile = () => path.join(app.getPath('userData'), 'ai-key.bin');
+ipcMain.handle('ai-key-load', () => {
+  try { return safeStorage.decryptString(fs.readFileSync(aiKeyFile())); } catch (_) {}
+  if (app.isPackaged) return '';
+  // Geliştirirken .env'deki anahtar da olur; dağıtılan sürüme girmez
+  try { return fs.readFileSync(path.join(__dirname, '.env'), 'utf8').match(/GROQ_API_KEY=["']?(gsk_\w+)/)?.[1] || ''; } catch (_) { return ''; }
+});
+ipcMain.handle('ai-key-save', (_, key) => {
+  if (!key) { fs.rmSync(aiKeyFile(), { force: true }); return true; }
+  if (!safeStorage.isEncryptionAvailable()) return false; // şifrelenemiyorsa diske yazma, bu oturumluk kalsın
+  fs.writeFileSync(aiKeyFile(), safeStorage.encryptString(String(key)));
+  return true;
+});
 
 app.whenReady().then(createWindow);
 

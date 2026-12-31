@@ -1,12 +1,13 @@
 import ChicletIcon from './ChicletIcon.jsx';
 import ChicletSticker from './ChicletSticker.jsx';
 import React, { useState, useRef, useEffect } from 'react';
-import { askRealAi } from '../services/AiBotService';
+import { askRealAi, findAiKey } from '../services/AiBotService';
 import { subscribeToThemeChanges } from '../services/ThemeService';
 import { p2pService, newId } from '../services/P2PService';
 import { searchEmojis } from '../data/emojiKeywords';
 import { STICKERS, getSticker, stickerText } from '../data/stickers';
 import InviteModal from './InviteModal.jsx';
+import AiKeyModal from './AiKeyModal.jsx';
 
 const EMOJI_CATEGORIES = [
   { id: 'smileys', name: '😀 Duygular', icon: '😀', emojis: ['😀','😃','😄','😁','😆','😅','😂','🤣','😊','😇','🙂','🙃','😉','😌','😍','🥰','😘','😗','😙','😚','😋','😛','😜','🤪','😝','🤑','🤗','🤭','🤫','🤔','🤐','🤨','😐','😑','😶','😏','😒','🙄','😬','🤥','😔','😪','🤤','😴','😷','🤒','🤕','🤢','🤮','🤧','🥵','🥶','🥴','😵','🤯','🤠','🥳','🥸','😎','🤓','🧐','😕','😟','🙁','😮','😯','😲','😳','🥺','😦','😧','😨','😰','😥','😢','😭','😱','😖','😣','😞','😓','😩','😫','🥱','😤','😡','😠','🤬','😈','👿','💀','💩','🤡','👹','👺','👻','👽','👾','🤖'] },
@@ -53,6 +54,7 @@ export default function ChatView({
   const [emojiSearch, setEmojiSearch] = useState('');
   const [showStickerPanel, setShowStickerPanel] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
+  const [aiKeyModal, setAiKeyModal] = useState(null); // null | { reason, initialKey, prompt }
   const [typingPeers, setTypingPeers] = useState({}); // username -> expiresAt
   const [replyingTo, setReplyingTo] = useState(null);
   const lastTypingSentRef = useRef(0);
@@ -248,6 +250,13 @@ export default function ChatView({
 
   const sendMessage = async (text, type = 'text', stickerData = null) => {
     if (!text.trim() && !stickerData) return;
+    // Anahtar yanlışlıkla sohbete yapıştırılırsa odaya gitmesin; "@ai anahtar" da ayar penceresini açar
+    const pastedKey = type === 'text' ? findAiKey(text) : '';
+    if (pastedKey || (type === 'text' && /^@ai\s+anahtar[ıi]?$/i.test(text.trim()))) {
+      setInputText(''); p2pService.broadcastTyping(false);
+      setAiKeyModal({ initialKey: pastedKey });
+      return;
+    }
     const msgId = newId();
     const msgTime = nowTime();
     const replyData = replyingTo ? { replyToId: replyingTo.id, replyToSender: replyingTo.sender, replyToText: replyingTo.text?.slice(0, 80) } : {};
@@ -259,15 +268,17 @@ export default function ChatView({
     p2pService.broadcastTyping(false);
     if (type === 'sticker') { p2pService.broadcast({ type: 'STICKER_MESSAGE', id: msgId, sender: user || 'Sen', stickerData, time: msgTime, ...replyData }); }
     else { p2pService.broadcast({ type: 'CHAT_MESSAGE', id: msgId, sender: user || 'Sen', text, time: msgTime, ...replyData }); }
-    if (text.toLowerCase().includes('@ai')) {
-      setIsAiTyping(true);
-      const prompt = text.replace(/@ai/gi, '').trim() || text;
-      const aiResponse = await askRealAi(prompt);
-      const aiMsg = { id: newId(), sender: '@ai', text: aiResponse, type: 'text', time: nowTime(), isAi: true };
-      setMessages(prev => [...prev, aiMsg]);
-      p2pService.broadcast({ type: 'CHAT_MESSAGE', ...aiMsg });
-      setIsAiTyping(false);
-    }
+    if (text.toLowerCase().includes('@ai')) askAi(text.replace(/@ai/gi, '').trim() || text);
+  };
+
+  const askAi = async (prompt) => {
+    setIsAiTyping(true);
+    const answer = await askRealAi(prompt);
+    setIsAiTyping(false);
+    if (answer?.needKey !== undefined) { setAiKeyModal({ reason: answer.needKey, prompt }); return; }
+    const aiMsg = { id: newId(), sender: '@ai', text: answer, type: 'text', time: nowTime(), isAi: true };
+    setMessages(prev => [...prev, aiMsg]);
+    p2pService.broadcast({ ...aiMsg, type: 'CHAT_MESSAGE' });
   };
 
     const currentCategory = EMOJI_CATEGORIES.find(c => c.id === activeEmojiTab) || EMOJI_CATEGORIES[0];
@@ -558,6 +569,15 @@ export default function ChatView({
       </div>
 
       {isInviteModalOpen && (<InviteModal user={user} onClose={() => setIsInviteModalOpen(false)} />)}
+      {aiKeyModal && (
+        <AiKeyModal reason={aiKeyModal.reason} initialKey={aiKeyModal.initialKey} onClose={() => setAiKeyModal(null)}
+          onSaved={(persisted) => {
+            const { prompt } = aiKeyModal;
+            setAiKeyModal(null);
+            addSystem(persisted ? '@ai anahtarın kaydedildi.' : '@ai anahtarın bu oturum için hazır; uygulama kapanınca yeniden sorulur.', { icon: '✅' });
+            if (prompt) askAi(prompt); // yarım kalan soru
+          }} />
+      )}
     </div>
   );
 }

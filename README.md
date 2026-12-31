@@ -55,7 +55,7 @@
 * **Canlı Tema Senkronizasyonu:** Oluşturulan veya seçilen duvar kağıtları gruptaki tüm katılımcılara anında yansır.
 * **HUD Simge Modu:** Tek tıkla masaüstünde yüzen şeffaf konuşma balonu simgesine küçülme.
 * **Saydamlık & Sabitleme Kontrolleri:** Slider ile pencere şeffaflığını ayarlayabilme ve pencereyi her zaman en üstte tutma (Pin).
-* **Yapay Zekâ Asistanı (@ai):** Sohbet esnasında sorularınızı yanıtlayan yapay zekâ entegrasyonu.
+* **Yapay Zekâ Asistanı (@ai):** Sohbet esnasında sorularınızı yanıtlayan yapay zekâ entegrasyonu. İlk kullanımda kendi ücretsiz [Groq anahtarınızı](https://console.groq.com/keys) ister; anahtar yalnızca bilgisayarınızda, şifreli saklanır.
 * **Emoji ve Çıkartma Kütüphanesi:** Zengin emoji kategorileri ve hızlı çıkartma gönderimi.
 
 ---
