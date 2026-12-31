@@ -1,5 +1,5 @@
+import ChicletIcon from './ChicletIcon.jsx';
 import React, { useState, useRef, useCallback, useEffect } from 'react';
-import { Video } from 'lucide-react';
 import HeaderBar from './HeaderBar.jsx';
 import ChatView from './ChatView.jsx';
 import HudEmblemWidget from './HudEmblemWidget.jsx';
@@ -40,7 +40,7 @@ function drawBadge(count) {
 /**
  * Tek bir boyutlandırma fonksiyonu: dir = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
  */
-function startResize(e, dir, start, setGeom) {
+function startResize(e, dir, start, setGeom, extraW = 0) {
   e.preventDefault();
   e.stopPropagation();
   window.__startDrag?.(`${dir}-resize`);
@@ -50,7 +50,7 @@ function startResize(e, dir, start, setGeom) {
   const onMove = (ev) => {
     const dx = ev.clientX - sx, dy = ev.clientY - sy;
     let nx = x, ny = y, nw = w, nh = h;
-    if (dir.includes('e')) nw = clamp(w + dx, MIN_W, Math.min(MAX_W, window.innerWidth - x));
+    if (dir.includes('e')) nw = clamp(w + dx, MIN_W, Math.min(MAX_W, window.innerWidth - x - extraW));
     if (dir.includes('s')) nh = clamp(h + dy, MIN_H, Math.min(MAX_H, window.innerHeight - y));
     if (dir.includes('w')) { nw = clamp(w - dx, MIN_W, Math.min(MAX_W, x + w)); nx = x + (w - nw); }
     if (dir.includes('n')) { nh = clamp(h - dy, MIN_H, Math.min(MAX_H, y + h)); ny = y + (h - nh); }
@@ -147,6 +147,26 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
     if (!call.mode) { setIsVideoDetached(false); setIsVideoMinimized(false); }
   }, [call.mode]);
 
+  // Gelen arama: simge modunda ya da arka plandayken de fark edilsin
+  const pendingPeerId = pendingIncomingCall?.peerId;
+  useEffect(() => { if (pendingPeerId) handleIncomingMessage(); }, [pendingPeerId]);
+
+  // Pencere her zaman ekranın içinde kalsın: görüntülü panel açılınca sağdan taşmasın,
+  // oyun ekran çözünürlüğünü değiştirince pencere dışarıda kaybolmasın.
+  useEffect(() => {
+    const fit = () => setGeom(g => {
+      const extra = isDockedVideo ? VIDEO_PANEL_W : 0;
+      const w = clamp(g.w, MIN_W, Math.max(MIN_W, window.innerWidth - extra));
+      const h = clamp(g.h, MIN_H, Math.max(MIN_H, window.innerHeight));
+      const x = clamp(g.x, 0, Math.max(0, window.innerWidth - w - extra));
+      const y = clamp(g.y, 0, Math.max(0, window.innerHeight - Math.min(h, 60)));
+      return x === g.x && y === g.y && w === g.w && h === g.h ? g : { x, y, w, h };
+    });
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [isDockedVideo]);
+
   // ——— Arama kontrolleri (sesli ve görüntülü asla aynı anda açık olmaz) ———
   const handleToggleVoiceCall = () => {
     if (!isVoiceConnected) p2pService.startCall('voice');
@@ -233,6 +253,7 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
           onExpand={handleExpand}
           unreadCount={unreadCount}
           spawnPos={emblemSpawnPos}
+          ringing={pendingIncomingCall}
           currentTheme={currentTheme}
         />
       )}
@@ -285,13 +306,7 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
               }}
             >
               <div style={{ width: '32px', height: '3px', borderRadius: '2px', background: 'rgba(0,0,0,0.35)' }} />
-              <button
-                ref={minimizeBtnRef}
-                onClick={handleMinimize}
-                title="Simge Moduna Küçült"
-                className="chiclet-mini-btn"
-                style={{ position: 'absolute', right: 6, top: 3 }}
-              >−</button>
+              <button className="ck-btn ck-yellow" ref={minimizeBtnRef} onClick={handleMinimize} title="Simge Moduna Küçült" style={{ position: 'absolute', right: 6, top: 2, width: 18, height: 18, borderRadius: 6 }}><ChicletIcon name="kucult" size={12} /></button>
             </div>
           ) : (
             <div onMouseDown={onHeaderMouseDown} style={{ cursor: 'grab', position: 'relative', zIndex: 2, flexShrink: 0 }}>
@@ -361,7 +376,7 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
                 cursor: 'pointer', zIndex: 25,
               }}
             >
-              <Video size={9} color="#16a34a" />
+              <ChicletIcon name="kamera" size={16} />
             </div>
           )}
         </div>
@@ -374,7 +389,7 @@ export default function ChatWindow({ user, onLogout, currentTheme, onOpenThemeSt
           <div
             key={hd.dir}
             className={`chiclet-resize chiclet-resize-${hd.dir}`}
-            onMouseDown={(e) => startResize(e, hd.dir, geom, (g) => setGeom(g))}
+            onMouseDown={(e) => startResize(e, hd.dir, geom, setGeom, isDockedVideo ? VIDEO_PANEL_W : 0)}
             style={{ position: 'absolute', zIndex: 40, cursor: `${hd.dir}-resize`, ...hd.style }}
           />
         ))}

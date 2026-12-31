@@ -1,10 +1,6 @@
+import ChicletIcon from './ChicletIcon.jsx';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useSpeaking } from '../services/useSpeaking';
-import {
-  Mic, MicOff, Video, VideoOff, Maximize2, Minimize2,
-  Sparkles, Pin, X, Smile, Sticker, Send, Settings, UserMinus,
-  Layers, Volume2, VolumeX, Eye, EyeOff
-} from 'lucide-react';
 
 const CAM_FILTERS = [
   { id: 'none', label: 'Normal', css: 'none' },
@@ -165,7 +161,7 @@ export default function FloatingVideoTile({
           )
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', color: '#94a3b8' }}>
-            <VideoOff size={24} />
+            <ChicletIcon name="kamerasiz" size={34} />
             <span style={{ fontSize: '10px' }}>Kamera Kapalı</span>
           </div>
         )}
@@ -256,9 +252,10 @@ export default function FloatingVideoTile({
             <span style={{
               fontSize: '9.5px', fontWeight: '700', color: '#fff',
               background: 'rgba(0,0,0,0.4)', padding: '2px 6px', borderRadius: '8px',
-              border: '1px solid rgba(255,255,255,0.1)'
+              border: '1px solid rgba(255,255,255,0.1)',
+              display: 'inline-flex', alignItems: 'center', gap: 3
             }}>
-              {isSelf ? `Sen (@${participant.name})` : `@${participant.name}`}{participant.isMicMuted ? ' 🔇' : ''}
+              {isSelf ? `Sen (@${participant.name})` : `@${participant.name}`}{participant.isMicMuted && <ChicletIcon name="sessiz" size={13} />}
             </span>
             {isSpeaking && (
               <span style={{ fontSize: '8.5px', color: '#4ade80', fontWeight: 'bold', background: 'rgba(34,197,94,0.25)', padding: '1px 4px', borderRadius: '4px' }}>
@@ -268,31 +265,10 @@ export default function FloatingVideoTile({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
-            <button
-              onClick={() => setIsFilterMenuOpen(!isFilterMenuOpen)}
-              title="Kamera Efekti Seç"
-              style={{
-                background: selectedFilter !== 'none' ? 'rgba(168,85,247,0.35)' : 'rgba(0,0,0,0.35)',
-                border: `1px solid ${selectedFilter !== 'none' ? '#a855f7' : 'rgba(255,255,255,0.15)'}`,
-                color: selectedFilter !== 'none' ? '#c084fc' : '#cbd5e1',
-                borderRadius: '5px', padding: '2px 4px', cursor: 'pointer', fontSize: '9.5px',
-                display: 'flex', alignItems: 'center', gap: '2px'
-              }}
-            >
-              <Sparkles size={9} /> Efekt
-            </button>
+            <button className={'ck-btn' + (selectedFilter !== 'none' ? ' ck-blue' : '')} onClick={() => setIsFilterMenuOpen(!isFilterMenuOpen)} title="Kamera Efekti Seç" style={{ height: 21, padding: '0 6px 2px', borderRadius: 7, fontSize: 9.5, gap: 2 }}><ChicletIcon name="efekt" size={13} /> Efekt</button>
 
             {isDetached && (
-              <button
-                onClick={onDockBack}
-                title="Sohbetin Yanına Birleştir"
-                style={{
-                  background: 'rgba(255,255,255,0.1)', border: 'none',
-                  color: '#cbd5e1', borderRadius: '5px', padding: '2px 4px', cursor: 'pointer'
-                }}
-              >
-                <Minimize2 size={10} />
-              </button>
+              <button className="ck-btn" onClick={onDockBack} title="Sohbetin Yanına Birleştir" style={{ height: 21, padding: '0 5px 2px', borderRadius: 7 }}><ChicletIcon name="birlestir" size={14} /></button>
             )}
           </div>
         </div>
@@ -375,18 +351,7 @@ export default function FloatingVideoTile({
               color: '#000000', fontSize: '10px', fontWeight: '600', outline: 'none', minWidth: 0
             }}
           />
-          <button
-            type="submit"
-            style={{
-              width: '20px', height: '20px',
-              borderRadius: '6px',
-              background: '#9de3fe', border: '1px solid #000000',
-              color: '#000000', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              padding: 0
-            }}
-          >
-            <Send size={10} color="#000" />
-          </button>
+          <button className="ck-btn ck-blue" type="submit" style={{ width: 22, height: 21, borderRadius: 7 }}><ChicletIcon name="gonder" size={14} /></button>
         </form>
       </div>
     </div>

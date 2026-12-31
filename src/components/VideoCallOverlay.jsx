@@ -1,11 +1,8 @@
-import React, { useState, useRef } from 'react';
-import PngIcon from './PngIcon.jsx';
+import ChicletIcon from './ChicletIcon.jsx';
+import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { LayoutGrid } from 'lucide-react';
-import { p2pService } from '../services/P2PService';
+import { p2pService, newId } from '../services/P2PService';
 import FloatingVideoTile from './FloatingVideoTile.jsx';
-import MikrofonIcon from '../assets/MikrofonIcon.png';
-import KameraIcon from '../assets/KameraIcon.png';
 
 export default function VideoCallOverlay({
   user,
@@ -69,23 +66,39 @@ export default function VideoCallOverlay({
     setTimeout(() => setInviteSent(false), 3000);
   };
 
-  const handleSendSpeech = (participantId, text) => {
-    const newBubble = { id: Date.now(), text, sender: participantId === 'self' ? (user || 'Sen') : 'Arkadas' };
+  // Balon her zaman yazanın karosunda çıkar; çıkartma hangi karoya atıldıysa orada.
+  // İkisi de aramadaki herkese gönderilir.
+  const handleSendSpeech = (_participantId, text) => {
+    showSpeech('self', text, user || 'Sen');
+    call.remotes.forEach(r => p2pService.sendTo(r.peerId, { type: 'VIDEO_SPEECH', text }));
+  };
+
+  const handleSendSticker = (participantId, emoji) => {
+    showSticker(participantId, emoji);
+    const target = participantId === 'self' ? p2pService.peerId : participantId;
+    call.remotes.forEach(r => p2pService.sendTo(r.peerId, { type: 'VIDEO_STICKER', emoji, target }));
+  };
+
+  useEffect(() => p2pService.onMessage((data, fromPeerId) => {
+    if (data?.type === 'VIDEO_SPEECH' && data.text) {
+      const name = p2pService.peersInfo.get(fromPeerId)?.username || 'Arkadaş';
+      showSpeech(fromPeerId, String(data.text).slice(0, 200), name);
+    }
+    if (data?.type === 'VIDEO_STICKER' && data.emoji) {
+      showSticker(data.target === p2pService.peerId ? 'self' : data.target, String(data.emoji).slice(0, 8));
+    }
+  }), []);
+
+  const showSpeech = (participantId, text, sender) => {
+    const newBubble = { id: newId(), text, sender };
     setSpeechBubblesMap(prev => ({ ...prev, [participantId]: [...(prev[participantId] || []).slice(-2), newBubble] }));
     setTimeout(() => setSpeechBubblesMap(prev => ({ ...prev, [participantId]: (prev[participantId] || []).filter(b => b.id !== newBubble.id) })), 6000);
   };
 
-  const handleSendSticker = (participantId, emoji) => {
-    const newStk = { id: Date.now(), emoji };
+  const showSticker = (participantId, emoji) => {
+    const newStk = { id: newId(), emoji };
     setFloatingStickersMap(prev => ({ ...prev, [participantId]: [...(prev[participantId] || []).slice(-3), newStk] }));
     setTimeout(() => setFloatingStickersMap(prev => ({ ...prev, [participantId]: (prev[participantId] || []).filter(s => s.id !== newStk.id) })), 2400);
-  };
-
-  const hoverUp = {
-    onMouseEnter: e => e.currentTarget.style.transform = 'translateY(-1px)',
-    onMouseLeave: e => e.currentTarget.style.transform = '',
-    onMouseDown: e => e.currentTarget.style.transform = 'translateY(1px) scale(0.97)',
-    onMouseUp: e => e.currentTarget.style.transform = 'translateY(-1px)',
   };
 
   // ─── AYRILMIŞ MOD ───────────────────────────────────────────────────────────
@@ -96,12 +109,12 @@ export default function VideoCallOverlay({
           <span style={{ fontSize: '13px', color: 'rgba(0,0,0,0.45)', letterSpacing: '-2px', flexShrink: 0 }}>⠿⠿</span>
           <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#4ab0e0', flexShrink: 0 }} />
           <span style={{ fontSize: '11px', fontWeight: '700', color: '#1a1a1a', letterSpacing: '0.4px', whiteSpace: 'nowrap' }}>Ayrılmış Pencereler</span>
-          <button onClick={() => onToggleDetached?.(false)} style={{ background: 'linear-gradient(to right, #5bc8f5, #4ab0e0)', border: 'none', color: '#fff', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
-            <LayoutGrid size={11} color="#fff" />
+          <button className="ck-btn ck-blue" onClick={() => onToggleDetached?.(false)} style={{ height: 26, padding: '0 10px 2px', fontSize: 11, fontWeight: 700 }}>
+            <ChicletIcon name="birlestir" size={16} />
             <span>Birleştir</span>
           </button>
-          <button onClick={onClose} style={{ background: '#fff', border: '1px solid rgba(200,150,170,0.4)', color: '#e05070', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', fontWeight: '700', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <span>📵</span>
+          <button className="ck-btn ck-red" onClick={onClose} style={{ height: 26, padding: '0 10px 2px', fontSize: 11, fontWeight: 700 }}>
+            <ChicletIcon name="kapat" size={16} />
             <span>Bitir</span>
           </button>
         </div>
@@ -130,21 +143,12 @@ export default function VideoCallOverlay({
       {/* Kamera titlebar */}
       <div style={{ margin: '12px 7px 0 7px', height: 39, position: 'relative', background: '#F3A6BA', boxShadow: '2px 4px 4px 1px rgba(0,0,0,0.40)', overflow: 'visible', borderRadius: 8, outline: '1px black solid', flexShrink: 0 }}>
         <div style={{ left: 9, top: 12, position: 'absolute', color: 'black', fontSize: 12, fontFamily: 'Poppins', fontWeight: '700' }}>Kamera</div>
-        <button onClick={() => onMinimize?.()} title="Küçült"
-          style={{ width: 26, height: 26, left: 185, top: 7, position: 'absolute', background: '#F7D797', boxShadow: '1px 1px 4px rgba(0,0,0,0.30), 0px 2px 2px rgba(0,0,0,0.25) inset', borderRadius: 8, border: '1px black solid', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, fontSize: 15, fontWeight: '900', color: '#1E1E1E', transition: 'transform 0.1s ease' }}
-          {...hoverUp}>&#8722;
-        </button>
-        <button onClick={onClose} title="Kapat"
-          style={{ width: 26, height: 26, left: 219, top: 7, position: 'absolute', background: '#F19191', boxShadow: '1px 1px 4px rgba(0,0,0,0.30), 0px 1px 3px rgba(0,0,0,0.25) inset', borderRadius: 8, border: '1px black solid', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, fontSize: 13, fontWeight: '700', color: '#1E1E1E', transition: 'transform 0.1s ease' }}
-          {...hoverUp}>&#10005;
-        </button>
+        <button className="ck-btn ck-sq ck-yellow" onClick={() => onMinimize?.()} title="Küçült" style={{ left: 185, top: 6, position: 'absolute' }}><ChicletIcon name="kucult" size={18} /></button>
+        <button className="ck-btn ck-sq ck-red" onClick={onClose} title="Kapat" style={{ left: 219, top: 6, position: 'absolute' }}><ChicletIcon name="cik" size={17} /></button>
       </div>
 
       {/* Kamera görüntü alanı */}
-      <div style={{ flex: 1, margin: '8px 7px', background: 'rgba(255,255,255,0.30)', borderRadius: 8, outline: '1px black solid', outlineOffset: '-1px', overflow: 'hidden', position: 'relative', minHeight: 80 }}>
-        <div style={{ position: 'absolute', left: 3, top: 3, background: '#FCEDF1', borderRadius: 8, padding: '1px 6px', fontSize: 9, fontFamily: 'Poppins', fontWeight: '500', color: 'black', zIndex: 2 }}>
-          @{user || 'kullanici'} (sen)
-        </div>
+      <div style={{ flex: 1, margin: '8px 7px', background: 'rgba(255,255,255,0.30)', borderRadius: 8, outline: '1px black solid', outlineOffset: '-1px', overflowX: 'hidden', overflowY: 'auto', position: 'relative', minHeight: 80, display: 'flex', flexDirection: 'column', gap: 6 }} className="custom-scrollbar">
         {participants.map(p => {
           if (p.isSelf && !isSelfVisible) return null;
           return (
@@ -163,36 +167,22 @@ export default function VideoCallOverlay({
       {/* Alt kontrol barı */}
       <div style={{ background: 'rgba(217,217,217,0.60)', padding: '6px 8px 8px 8px', display: 'flex', flexDirection: 'column', gap: 5, flexShrink: 0 }}>
         <div style={{ display: 'flex', gap: 5 }}>
-          <button onClick={() => p2pService.setMicMuted(!isMicMuted)} title={isMicMuted ? 'Mikrofonu Aç' : 'Mikrofonu Kapat'}
-            style={{ flex: 1, height: 26, background: isMicMuted ? '#fecaca' : '#D9D9D9', borderRadius: 8, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3, fontSize: 10, fontFamily: 'Poppins', fontWeight: '600', transition: 'transform 0.1s ease' }}
-            {...hoverUp}>
-            <PngIcon src={MikrofonIcon} size={13} />
+          <button className={'ck-btn' + (isMicMuted ? ' ck-off' : '')} onClick={() => p2pService.setMicMuted(!isMicMuted)} title={isMicMuted ? 'Mikrofonu Aç' : 'Mikrofonu Kapat'} style={{ flex: 1, minWidth: 0, height: 27, fontSize: 10, gap: 3 }}>
+            <ChicletIcon name={isMicMuted ? 'sessiz' : 'mikrofon'} size={17} />
             <span>{isMicMuted ? 'Sessiz' : 'Mikrofon'}</span>
           </button>
-          <button onClick={() => p2pService.setCamOn(!isCamOn)} title={isCamOn ? 'Kamerayı Kapat' : 'Kamerayı Aç'}
-            style={{ flex: 1, height: 26, background: !isCamOn ? '#fecaca' : '#D9D9D9', borderRadius: 8, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3, fontSize: 10, fontFamily: 'Poppins', fontWeight: '600', transition: 'transform 0.1s ease' }}
-            {...hoverUp}>
-            <PngIcon src={KameraIcon} size={13} />
+          <button className={'ck-btn' + (isCamOn ? '' : ' ck-off')} onClick={() => p2pService.setCamOn(!isCamOn)} title={isCamOn ? 'Kamerayı Kapat' : 'Kamerayı Aç'} style={{ flex: 1, minWidth: 0, height: 27, fontSize: 10, gap: 3 }}>
+            <ChicletIcon name={isCamOn ? 'kamera' : 'kamerasiz'} size={17} />
             <span>{isCamOn ? 'Kamera' : 'Kapalı'}</span>
           </button>
-          <button onClick={handleInviteToChat} title="Davet"
-            style={{ flex: 1, height: 26, background: '#D9D9D9', borderRadius: 8, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3, fontSize: 10, fontFamily: 'Poppins', fontWeight: '600', transition: 'transform 0.1s ease' }}
-            {...hoverUp}>
-            <span>👋</span>
+          <button className="ck-btn" onClick={handleInviteToChat} title="Davet" style={{ flex: 1, minWidth: 0, height: 27, fontSize: 10, gap: 3 }}>
+            <ChicletIcon name="davet" size={17} />
             <span>{inviteSent ? 'Gönderildi' : 'Davet Et'}</span>
           </button>
         </div>
         <div style={{ display: 'flex', gap: 5 }}>
-          <button onClick={() => onToggleDetached?.(true)} title="Ayır"
-            style={{ flex: 1, height: 26, background: '#D9D9D9', borderRadius: 8, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3, fontSize: 10, fontFamily: 'Poppins', fontWeight: '600', transition: 'transform 0.1s ease' }}
-            {...hoverUp}>
-            <span>⧉</span><span>Ayır</span>
-          </button>
-          <button onClick={onClose} title="Bitir"
-            style={{ flex: 1, height: 26, background: '#fde8e8', borderRadius: 8, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3, fontSize: 10, fontFamily: 'Poppins', fontWeight: '600', color: '#b91c1c', transition: 'transform 0.1s ease' }}
-            {...hoverUp}>
-            <span>📵</span><span>Bitir</span>
-          </button>
+          <button className="ck-btn" onClick={() => onToggleDetached?.(true)} title="Ayır" style={{ flex: 1, minWidth: 0, height: 27, fontSize: 10, gap: 3 }}><ChicletIcon name="ayir" size={17} /><span>Ayır</span></button>
+          <button className="ck-btn ck-red" onClick={onClose} title="Bitir" style={{ flex: 1, minWidth: 0, height: 27, fontSize: 10, gap: 3 }}><ChicletIcon name="kapat" size={17} /><span>Bitir</span></button>
         </div>
       </div>
 

@@ -1,5 +1,5 @@
+import ChicletIcon from './ChicletIcon.jsx';
 import React, { useState, useEffect } from 'react';
-import { Copy, Check, UserPlus, X, LogIn, Users, Wifi } from 'lucide-react';
 import { p2pService } from '../services/P2PService';
 
 export default function InviteModal({ user, onClose }) {
@@ -7,16 +7,13 @@ export default function InviteModal({ user, onClose }) {
   const [myRoomCode, setMyRoomCode] = useState(p2pService.peerId || 'Bağlanıyor...');
   const [targetRoomCode, setTargetRoomCode] = useState('');
   const [joinStatus, setJoinStatus] = useState(null); // null | 'connecting' | 'connected' | 'error'
+  const [joinError, setJoinError] = useState('');
+  const [status, setStatus] = useState(p2pService.status);
   const [connectedPeers, setConnectedPeers] = useState(p2pService.getConnectedPeers());
 
   useEffect(() => {
-    if (p2pService.peerId) {
-      setMyRoomCode(p2pService.peerId);
-    } else {
-      p2pService.onReady((id) => {
-        setMyRoomCode(id);
-      });
-    }
+    const unsubReady = p2pService.onReady((id) => setMyRoomCode(id));
+    const unsubStatus = p2pService.onStatus(setStatus);
 
     const unsubJoin = p2pService.onPeerJoin(() => {
       setConnectedPeers(p2pService.getConnectedPeers());
@@ -27,6 +24,8 @@ export default function InviteModal({ user, onClose }) {
     });
 
     return () => {
+      unsubReady();
+      unsubStatus();
       unsubJoin();
       unsubLeave();
     };
@@ -40,8 +39,9 @@ export default function InviteModal({ user, onClose }) {
   };
 
   const handleConnect = async () => {
-    if (!targetRoomCode.trim()) return;
+    if (joinStatus === 'connecting') return;
     const cleanCode = targetRoomCode.trim();
+    setJoinError('');
     setJoinStatus('connecting');
 
     try {
@@ -49,15 +49,15 @@ export default function InviteModal({ user, onClose }) {
       if (res && res.success) {
         setJoinStatus('connected');
         setConnectedPeers(p2pService.getConnectedPeers());
-        window.dispatchEvent(new CustomEvent('chiclet-joined-room'));
+        if (!res.already) window.dispatchEvent(new CustomEvent('chiclet-joined-room'));
         setTimeout(() => onClose(), 1200);
       } else {
         setJoinStatus('error');
-        setTimeout(() => setJoinStatus(null), 3500);
+        setJoinError(res?.error || 'Bağlantı kurulamadı, tekrar dene.');
       }
     } catch (_) {
       setJoinStatus('error');
-      setTimeout(() => setJoinStatus(null), 3500);
+      setJoinError('Bağlantı kurulamadı, tekrar dene.');
     }
   };
 
@@ -106,19 +106,13 @@ export default function InviteModal({ user, onClose }) {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-            <UserPlus size={14} color="#000" />
+            <ChicletIcon name="davet" size={21} />
             <span style={{ fontSize: '13px', fontWeight: '800', color: '#000' }}>
               Arkadaş Bağlantısı (P2P Oda)
             </span>
           </div>
 
-          <button
-            onClick={onClose}
-            className="chiclet-btn-close"
-            title="Kapat"
-          >
-            ✕
-          </button>
+          <button className="ck-btn ck-sq ck-red" onClick={onClose} title="Kapat"><ChicletIcon name="cik" size={17} /></button>
         </div>
 
         {/* İçerik */}
@@ -137,19 +131,13 @@ export default function InviteModal({ user, onClose }) {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontSize: '11px', color: '#000', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 SENİN ODA KODUN:
-                {connectedPeers.length === 0 && <button
-                  title='Yeni bir oda kodu oluştur (eski kod geçersiz olur)'
-                  onClick={() => {
+                {connectedPeers.length === 0 && <button className="ck-btn" title='Yeni bir oda kodu oluştur (eski kod geçersiz olur)' onClick={() => {
                     setMyRoomCode('Yenileniyor...');
                     p2pService.regenerateCode().then(id => setMyRoomCode(id));
-                  }}
-                  style={{ fontSize: '10px', background: '#fecdd6', border: '1px solid #000', borderRadius: '4px', cursor: 'pointer', color: '#000', fontWeight: 'bold', padding: '2px 6px' }}
-                >
-                  🔄 Yeni Kod
-                </button>}
+                  }} style={{ height: 23, padding: '0 7px 2px', borderRadius: 7, fontSize: 10, fontWeight: 700, gap: 3 }}><ChicletIcon name="zar" size={15} /> Yeni Kod</button>}
               </span>
-              <span style={{ fontSize: '10px', color: '#16a34a', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                <Wifi size={11} /> Çevrimiçi
+              <span style={{ fontSize: '10px', color: status === 'online' ? '#16a34a' : '#b45309', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                <ChicletIcon name="sinyal" size={15} style={{ '--r': status === 'online' ? '#22c55e' : '#f59e0b', '--b': 'var(--r)' }} /> {status === 'online' ? 'Çevrimiçi' : 'Bağlanıyor…'}
               </span>
             </div>
 
@@ -177,22 +165,10 @@ export default function InviteModal({ user, onClose }) {
                 }}
               />
               <button
-                onClick={handleCopy}
-                style={{
-                  padding: '0 14px',
-                  background: copied ? '#bbf7d0' : '#9de3fe',
-                  border: 'none',
-                  borderLeft: '2px solid #000000',
-                  color: '#000000',
-                  fontSize: '12px',
-                  fontWeight: '800',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px'
-                }}
+                className="ck-btn" onClick={handleCopy}
+                style={{ '--bg': copied ? '#bbf7d0' : '#A2E5FF', '--edge': copied ? '#7FDC9B' : '#63C4EC', padding: '0 12px 2px', borderWidth: '0 0 0 2px', borderRadius: 0, boxShadow: 'inset 0 -3px 0 var(--edge)', transform: 'none', fontSize: 12, fontWeight: 700 }}
               >
-                {copied ? <Check size={13} /> : <Copy size={13} />}
+                <ChicletIcon name={copied ? 'tamam' : 'kopyala'} size={18} />
                 <span>{copied ? 'Kopyalandı' : 'Kopyala'}</span>
               </button>
             </div>
@@ -216,7 +192,7 @@ export default function InviteModal({ user, onClose }) {
               <input
                 type="text"
                 value={targetRoomCode}
-                onChange={(e) => setTargetRoomCode(e.target.value)}
+                onChange={(e) => { setTargetRoomCode(e.target.value); setJoinError(''); }}
                 onKeyDown={(e) => e.key === 'Enter' && handleConnect()}
                 placeholder="Örn: chic-ab12-cd34"
                 style={{
@@ -232,24 +208,18 @@ export default function InviteModal({ user, onClose }) {
                   outline: 'none'
                 }}
               />
-              <button
-                onClick={handleConnect}
-                disabled={joinStatus === 'connecting'}
-                className="chiclet-btn-primary"
-                style={{
-                  padding: '0 14px',
-                  height: '36px',
-                  fontSize: '12px',
-                  fontWeight: '800'
-                }}
-              >
-                <LogIn size={13} />
+              <button className="ck-btn ck-blue" onClick={handleConnect} disabled={joinStatus === 'connecting'} style={{ padding: '0 12px 2px', height: 36, borderRadius: 10, fontSize: 12, fontWeight: 700 }}>
+                <ChicletIcon name={joinStatus === 'connected' ? 'tamam' : 'giris'} size={18} />
                 <span>
-                  {joinStatus === 'connecting' ? 'Bağlanıyor...' : joinStatus === 'connected' ? '✓ Bağlandı' : 'Bağlan'}
+                  {joinStatus === 'connecting' ? 'Bağlanıyor...' : joinStatus === 'connected' ? 'Bağlandı' : 'Bağlan'}
                 </span>
               </button>
             </div>
           </div>
+
+          {joinError && (
+            <div role="alert" style={{ fontSize: '11px', fontWeight: '700', color: '#b91c1c', marginTop: '-4px' }}>{joinError}</div>
+          )}
 
           {/* Odadaki Kişiler */}
           {connectedPeers.length > 0 && (
@@ -263,7 +233,7 @@ export default function InviteModal({ user, onClose }) {
               gap: '4px'
             }}>
               <div style={{ fontSize: '11px', fontWeight: '800', color: '#000', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <Users size={12} /> Odadaki Kişiler ({connectedPeers.length + 1}):
+                <ChicletIcon name="kisiler" size={17} /> Odadaki Kişiler ({connectedPeers.length + 1}):
               </div>
               <div style={{ fontSize: '11px', color: '#000', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                 <span style={{ fontWeight: '800' }}>@{user || 'Sen'} (Sen)</span>

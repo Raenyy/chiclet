@@ -1,20 +1,12 @@
+import ChicletIcon from './ChicletIcon.jsx';
 import React, { useState, useRef, useEffect } from 'react';
-import PngIcon from './PngIcon.jsx';
 import {
   PRESET_THEMES,
   getSavedCustomThemes,
   saveCustomTheme,
   deleteCustomTheme
 } from '../services/ThemeService';
-import { Upload, Download, Plus, ArrowLeft } from 'lucide-react';
 import chicletLogo from '../assets/ChicletLogoNew.jpg';
-import CizimIcon from '../assets/CizimIcon.png';
-import SilgiIcon from '../assets/SilgiIcon.png';
-import EmojiIcon from '../assets/EmojiIcon.png';
-import GeriAlIcon from '../assets/GeriAlIcon.png';
-import FotografEkleIcon from '../assets/FotografEkleIcon.png';
-import TemizleIcon from '../assets/TemizleIcon.png';
-import SohbetiGizleIcon from '../assets/SohbetiGizleIconpng.png';
 
 const STICKER_LIBRARY = [
   '🌸', '✨', '⚡', '👑', '🎮', '🐱', '🚀', '🍄',
@@ -102,6 +94,16 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
     }
   }, [viewMode, editingThemeId]);
 
+  // Yeni çizime her girişte temiz başla: düzenlenen temanın üstüne yazılmasın, geri al eski çizime dönmesin
+  const startNewDrawing = () => {
+    setEditingThemeId(null);
+    setDeleteConfirmId(null);
+    setThemeName('Yeni Çizimim');
+    setStickersOnCanvas([]);
+    drawHistory.current = [];
+    setViewMode('draw');
+  };
+
   const saveState = (updatedStickers = stickersOnCanvas) => {
     if (!canvasRef.current) return;
     drawHistory.current.push({
@@ -156,6 +158,8 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
   const handleStartEditTheme = (theme, e) => {
     e.stopPropagation();
     setEditingThemeId(theme.id);
+    setStickersOnCanvas([]);
+    drawHistory.current = [];
     setThemeName(theme.name);
     if (theme.accentColor) setBrushColor(theme.accentColor);
     if (theme.userBubbleBg) setUserBubbleColor(theme.userBubbleBg);
@@ -261,7 +265,11 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
       customWallpaper: finalData,
       isCustom: true
     };
-    saveCustomTheme(newTheme);
+    if (!saveCustomTheme(newTheme)) {
+      setBackupSuccessMsg('Kayıt alanı doldu. Eski duvar kağıtlarından birini silip tekrar dene.');
+      setViewMode('quick');
+      return;
+    }
     setSavedThemes(getSavedCustomThemes());
     onSelectTheme(newTheme);
     onClose();
@@ -303,13 +311,18 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
     reader.onload = (event) => {
       try {
         const parsed = JSON.parse(event.target.result);
-        if (Array.isArray(parsed)) {
-          parsed.forEach(t => saveCustomTheme(t));
+        const valid = Array.isArray(parsed) ? parsed.filter(t => t && typeof t.id === 'string' && typeof t.name === 'string') : [];
+        if (valid.length === 0) throw new Error('empty');
+        {
+          valid.forEach(t => saveCustomTheme(t));
           setSavedThemes(getSavedCustomThemes());
-          setBackupSuccessMsg(`${parsed.length} adet tema içe aktarıldı!`);
+          setBackupSuccessMsg(`${valid.length} adet tema içe aktarıldı!`);
           setTimeout(() => setBackupSuccessMsg(null), 3000);
         }
-      } catch (_) {}
+      } catch (_) {
+        setBackupSuccessMsg('Bu dosya bir Chiclet tema yedeği değil.');
+        setTimeout(() => setBackupSuccessMsg(null), 4000);
+      }
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -330,6 +343,7 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
     if (e.target.closest('button') || e.target.closest('input')) return;
     e.preventDefault();
     modalDragging.current = true;
+    window.__startDrag?.('grabbing');
     modalDragOffset.current = { x: e.clientX - modalPos.x, y: e.clientY - modalPos.y };
     const onMove = (ev) => {
       if (!modalDragging.current) return;
@@ -340,6 +354,7 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
     };
     const onUp = () => {
       modalDragging.current = false;
+      window.__endDrag?.();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -367,7 +382,7 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
         pointerEvents: 'auto'
       }}
     >
-      <input type="file" ref={fileInputRef} onChange={handleImportFile} accept=".chiclet,.json,image/*" style={{ display: 'none' }} />
+      <input type="file" ref={fileInputRef} onChange={handleImportFile} accept=".chiclet,.json" style={{ display: 'none' }} />
       <input type="file" ref={canvasImageInputRef} onChange={handleLoadImageToCanvas} accept="image/*" style={{ display: 'none' }} />
 
       {/* Ana Çerçeve (Bembeyaz değil, Chiclet pembe/pastel gradyanı) */}
@@ -425,58 +440,11 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {/* Liste / Çizim Geçiş Butonu — Başında Ok İkonu */}
-            <button
-              onClick={() => { setDeleteConfirmId(null); setViewMode(viewMode === 'draw' ? 'quick' : 'draw'); }}
-              title={viewMode === 'draw' ? 'Kayıtlı Duvar Kağıtları Listesi' : 'Çizim Ekranına Dön'}
-              style={{
-                background: 'linear-gradient(136deg, #FCEBEF 0%, #BDE2EF 100%)',
-                borderRadius: 8,
-                border: '1px black solid',
-                padding: '4px 12px',
-                fontSize: 12,
-                fontFamily: 'Poppins',
-                fontWeight: '700',
-                color: 'black',
-                boxShadow: '1px 1px 3px rgba(0,0,0,0.15)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 5,
-                ...hoverBtn
-              }}
-              onMouseEnter={onHoverUp}
-              onMouseLeave={onHoverOut}
-              onMouseDown={onMouseDownAnim}
-            >
-              <ArrowLeft size={13} strokeWidth={2.5} />
-              <span>{viewMode === 'draw' ? 'Duvar Kağıtlarım' : 'Yeni Çizim'}</span>
-            </button>
+            <button className="ck-btn" onClick={() => { if (viewMode === 'draw') { setDeleteConfirmId(null); setViewMode('quick'); } else startNewDrawing(); }} title={viewMode === 'draw' ? 'Kayıtlı Duvar Kağıtları Listesi' : 'Çizim Ekranına Dön'} style={{ padding: '4px 12px 6px', fontSize: 12, fontWeight: 700 }}><ChicletIcon name={viewMode === 'draw' ? 'ok' : 'boya'} size={17} />
+              <span>{viewMode === 'draw' ? 'Duvar Kağıtlarım' : 'Yeni Çizim'}</span></button>
 
             {/* Kapat Butonu */}
-            <button
-              onClick={onClose}
-              title="Kapat"
-              style={{
-                width: 26,
-                height: 26,
-                background: '#F19191',
-                boxShadow: '1px 1px 4px rgba(0, 0, 0, 0.30), 0px 1px 3px rgba(0, 0, 0, 0.25) inset',
-                borderRadius: 8,
-                border: '1px black solid',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: 13,
-                fontWeight: '700',
-                color: '#1E1E1E',
-                padding: 0,
-                ...hoverBtn
-              }}
-              onMouseEnter={onHoverUp}
-              onMouseLeave={onHoverOut}
-              onMouseDown={onMouseDownAnim}
-            >
-              &#10005;
-            </button>
+            <button className="ck-btn ck-sq ck-red" onClick={onClose} title="Kapat"><ChicletIcon name="cik" size={17} /></button>
           </div>
         </div>
 
@@ -589,7 +557,7 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
                         color: '#000',
                         boxShadow: '0 2px 4px rgba(0,0,0,0.15)'
                       }}>
-                        🤖 @ai: Renkler ve çizimin harika görünüyor!
+                        <span style={{ display: 'inline-block', verticalAlign: '-4px', marginRight: 3 }}><ChicletIcon name="robot" size={17} /></span>@ai: Renkler ve çizimin harika görünüyor!
                       </div>
                       <div style={{
                         alignSelf: 'flex-end',
@@ -640,29 +608,8 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
 
               {/* Tuval Altında Sohbeti Gizle Butonu (Sağa Yaslı, Tek İkon) */}
               <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <button
-                  onClick={() => setShowLivePreview(!showLivePreview)}
-                  title="Önizleme Baloncuklarını Aç/Kapat"
-                  style={{
-                    background: 'white',
-                    border: '1px solid #000',
-                    borderRadius: 8,
-                    padding: '3px 10px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    fontSize: 11,
-                    fontFamily: 'Poppins',
-                    fontWeight: '600',
-                    color: '#000',
-                    boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
-                    ...hoverBtn
-                  }}
-                  onMouseEnter={onHoverUp}
-                  onMouseLeave={onHoverOut}
-                  onMouseDown={onMouseDownAnim}
-                >
-                  <PngIcon src={SohbetiGizleIcon} size={14} />
+                <button className="ck-btn" onClick={() => setShowLivePreview(!showLivePreview)} title="Önizleme Baloncuklarını Aç/Kapat" style={{ padding: '2px 10px 4px', fontSize: 11 }}>
+                  <ChicletIcon name={showLivePreview ? 'gozkapali' : 'goz'} size={18} />
                   <span>{showLivePreview ? 'Sohbeti gizle' : 'Sohbeti göster'}</span>
                 </button>
               </div>
@@ -759,83 +706,20 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   {/* Fırça */}
-                  <button
-                    onClick={() => setActiveTool('brush')}
-                    style={{
-                      flex: 1,
-                      height: 30,
-                      background: activeTool === 'brush' ? '#A2E5FF' : 'linear-gradient(66deg, white 0%, #FCEDF1 100%)',
-                      border: activeTool === 'brush' ? '1.5px solid #000' : '1px solid rgba(0,0,0,0.25)',
-                      boxShadow: activeTool === 'brush' ? '0 0 0 1px #A2E5FF, 0 2px 4px rgba(0,0,0,0.15)' : '0 2px 4px rgba(0,0,0,0.1)',
-                      borderRadius: 8,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 5,
-                      fontSize: 11,
-                      fontFamily: 'Poppins',
-                      fontWeight: '600',
-                      ...hoverBtn
-                    }}
-                    onMouseEnter={onHoverUp}
-                    onMouseLeave={onHoverOut}
-                    onMouseDown={onMouseDownAnim}
-                  >
-                    <PngIcon src={CizimIcon} size={15} />
+                  <button className={'ck-btn' + (activeTool === 'brush' ? ' ck-blue' : '')} onClick={() => setActiveTool('brush')} style={{ flex: 1, height: 30, fontSize: 11 }}>
+                    <ChicletIcon name="boya" size={18} />
                     <span>Fırça</span>
                   </button>
 
                   {/* Silgi */}
-                  <button
-                    onClick={() => setActiveTool('eraser')}
-                    style={{
-                      flex: 1,
-                      height: 30,
-                      background: activeTool === 'eraser' ? '#A2E5FF' : 'linear-gradient(66deg, white 0%, #FCEDF1 100%)',
-                      border: activeTool === 'eraser' ? '1.5px solid #000' : '1px solid rgba(0,0,0,0.25)',
-                      boxShadow: activeTool === 'eraser' ? '0 0 0 1px #A2E5FF, 0 2px 4px rgba(0,0,0,0.15)' : '0 2px 4px rgba(0,0,0,0.1)',
-                      borderRadius: 8,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 5,
-                      fontSize: 11,
-                      fontFamily: 'Poppins',
-                      fontWeight: '600',
-                      ...hoverBtn
-                    }}
-                    onMouseEnter={onHoverUp}
-                    onMouseLeave={onHoverOut}
-                    onMouseDown={onMouseDownAnim}
-                  >
-                    <PngIcon src={SilgiIcon} size={14} />
+                  <button className={'ck-btn' + (activeTool === 'eraser' ? ' ck-blue' : '')} onClick={() => setActiveTool('eraser')} style={{ flex: 1, height: 30, fontSize: 11 }}>
+                    <ChicletIcon name="silgi" size={18} />
                     <span>Silgi</span>
                   </button>
 
                   {/* Çıkartma */}
-                  <button
-                    onClick={() => setActiveTool(activeTool === 'sticker' ? 'brush' : 'sticker')}
-                    style={{
-                      flex: 1,
-                      height: 30,
-                      background: activeTool === 'sticker' ? '#A2E5FF' : 'linear-gradient(66deg, white 0%, #FCEDF1 100%)',
-                      border: activeTool === 'sticker' ? '1.5px solid #000' : '1px solid rgba(0,0,0,0.25)',
-                      boxShadow: activeTool === 'sticker' ? '0 0 0 1px #A2E5FF, 0 2px 4px rgba(0,0,0,0.15)' : '0 2px 4px rgba(0,0,0,0.1)',
-                      borderRadius: 8,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 5,
-                      fontSize: 11,
-                      fontFamily: 'Poppins',
-                      fontWeight: '600',
-                      ...hoverBtn
-                    }}
-                    onMouseEnter={onHoverUp}
-                    onMouseLeave={onHoverOut}
-                    onMouseDown={onMouseDownAnim}
-                  >
-                    <PngIcon src={EmojiIcon} size={14} />
+                  <button className={'ck-btn' + (activeTool === 'sticker' ? ' ck-blue' : '')} onClick={() => setActiveTool(activeTool === 'sticker' ? 'brush' : 'sticker')} style={{ flex: 1, height: 30, fontSize: 11 }}>
+                    <ChicletIcon name="cikartma" size={18} />
                     <span>Çıkartma</span>
                   </button>
                 </div>
@@ -943,116 +827,26 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
               {/* 2. Satır Araçlar: Geri al, Fotoğraf ekle, Temizle (linear-gradient(44deg, #FCEBEF 0%, #BDE2EF 100%)) */}
               <div style={{ display: 'flex', gap: 8 }}>
                 {/* Geri al */}
-                <button
-                  onClick={handleUndo}
-                  title="Son Çizimi Geri Al"
-                  style={{
-                    flex: 1,
-                    height: 30,
-                    background: 'linear-gradient(44deg, #FCEBEF 0%, #BDE2EF 100%)',
-                    border: '1px solid rgba(0,0,0,0.25)',
-                    boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
-                    borderRadius: 8,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 4,
-                    fontSize: 11,
-                    fontFamily: 'Poppins',
-                    fontWeight: '600',
-                    ...hoverBtn
-                  }}
-                  onMouseEnter={onHoverUp}
-                  onMouseLeave={onHoverOut}
-                  onMouseDown={onMouseDownAnim}
-                >
-                  <PngIcon src={GeriAlIcon} size={13} />
+                <button className="ck-btn" onClick={handleUndo} title="Son Çizimi Geri Al" style={{ flex: 1, height: 30, fontSize: 11 }}>
+                  <ChicletIcon name="gerial" size={18} />
                   <span>Geri al</span>
                 </button>
 
                 {/* Fotoğraf ekle */}
-                <button
-                  onClick={() => canvasImageInputRef.current?.click()}
-                  title="Bilgisayarından Fotoğraf Yükle"
-                  style={{
-                    flex: 1.3,
-                    height: 30,
-                    background: 'linear-gradient(44deg, #FCEBEF 0%, #BDE2EF 100%)',
-                    border: '1px solid rgba(0,0,0,0.25)',
-                    boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
-                    borderRadius: 8,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 4,
-                    fontSize: 11,
-                    fontFamily: 'Poppins',
-                    fontWeight: '600',
-                    ...hoverBtn
-                  }}
-                  onMouseEnter={onHoverUp}
-                  onMouseLeave={onHoverOut}
-                  onMouseDown={onMouseDownAnim}
-                >
-                  <PngIcon src={FotografEkleIcon} size={13} />
+                <button className="ck-btn" onClick={() => canvasImageInputRef.current?.click()} title="Bilgisayarından Fotoğraf Yükle" style={{ flex: 1.3, height: 30, fontSize: 11 }}>
+                  <ChicletIcon name="fotograf" size={18} />
                   <span>Fotoğraf</span>
                 </button>
 
                 {/* Temizle */}
-                <button
-                  onClick={handleClear}
-                  title="Tuvali Temizle"
-                  style={{
-                    flex: 1,
-                    height: 30,
-                    background: 'linear-gradient(44deg, #FCEBEF 0%, #BDE2EF 100%)',
-                    border: '1px solid rgba(0,0,0,0.25)',
-                    boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
-                    borderRadius: 8,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 4,
-                    fontSize: 11,
-                    fontFamily: 'Poppins',
-                    fontWeight: '600',
-                    ...hoverBtn
-                  }}
-                  onMouseEnter={onHoverUp}
-                  onMouseLeave={onHoverOut}
-                  onMouseDown={onMouseDownAnim}
-                >
-                  <PngIcon src={TemizleIcon} size={13} />
+                <button className="ck-btn" onClick={handleClear} title="Tuvali Temizle" style={{ flex: 1, height: 30, fontSize: 11 }}>
+                  <ChicletIcon name="cop" size={18} />
                   <span>Temizle</span>
                 </button>
               </div>
 
               {/* Duvar Kağıdını Kaydet Butonu (Dışa Doğru Belirgin Gölge) */}
-              <button
-                onClick={handleSaveAndApplyWallpaper}
-                title="Kaydet ve Uygula"
-                style={{
-                  width: '100%',
-                  height: 38,
-                  marginTop: 'auto',
-                  background: '#A2E5FF',
-                  boxShadow: '0 6px 16px rgba(162, 229, 255, 0.75), 0 2px 4px rgba(0, 0, 0, 0.18)',
-                  borderRadius: 12,
-                  border: '1.5px solid #000000',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'black',
-                  fontSize: 13,
-                  fontFamily: 'Poppins',
-                  fontWeight: '700',
-                  letterSpacing: 0.2,
-                  ...hoverBtn
-                }}
-                onMouseEnter={onHoverUp}
-                onMouseLeave={onHoverOut}
-                onMouseDown={onMouseDownAnim}
-              >
+              <button className="ck-btn ck-blue" onClick={handleSaveAndApplyWallpaper} title="Kaydet ve Uygula" style={{ width: '100%', height: 38, marginTop: 'auto', borderRadius: 12, fontSize: 13, fontWeight: 700, letterSpacing: 0.2 }}>
                 Duvar Kağıdını Kaydet
               </button>
             </div>
@@ -1080,7 +874,7 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
                 color: '#15803d',
                 fontWeight: '600'
               }}>
-                ✓ {backupSuccessMsg}
+                {backupSuccessMsg}
               </div>
             )}
 
@@ -1106,79 +900,20 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
 
               <div style={{ display: 'flex', gap: 6 }}>
                 {/* Yeni Çizim Butonu — Artı İkonuyla */}
-                <button
-                  onClick={() => { setEditingThemeId(null); setViewMode('draw'); }}
-                  style={{
-                    background: '#A2E5FF',
-                    border: '1.5px solid #000',
-                    borderRadius: 8,
-                    padding: '5px 12px',
-                    fontSize: 11,
-                    fontFamily: 'Poppins',
-                    fontWeight: '700',
-                    color: '#000',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    ...hoverBtn
-                  }}
-                  onMouseEnter={onHoverUp}
-                  onMouseLeave={onHoverOut}
-                  onMouseDown={onMouseDownAnim}
-                >
-                  <Plus size={13} strokeWidth={2.5} />
+                <button className="ck-btn ck-blue" onClick={startNewDrawing} style={{ padding: '4px 11px 6px', fontSize: 11, fontWeight: 700 }}>
+                  <ChicletIcon name="arti" size={16} />
                   <span>Yeni Çiz</span>
                 </button>
 
                 {/* Yükle Butonu — Upload İkonuyla */}
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  title="Yedekten Tema İçe Aktar"
-                  style={{
-                    background: 'white',
-                    border: '1px solid rgba(0,0,0,0.2)',
-                    borderRadius: 8,
-                    padding: '5px 12px',
-                    fontSize: 11,
-                    fontFamily: 'Poppins',
-                    fontWeight: '600',
-                    color: '#000',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    ...hoverBtn
-                  }}
-                  onMouseEnter={onHoverUp}
-                  onMouseLeave={onHoverOut}
-                  onMouseDown={onMouseDownAnim}
-                >
-                  <Upload size={12} />
+                <button className="ck-btn" onClick={() => fileInputRef.current?.click()} title="Yedekten Tema İçe Aktar" style={{ padding: '4px 11px 6px', fontSize: 11 }}>
+                  <ChicletIcon name="yukle" size={17} />
                   <span>Yükle</span>
                 </button>
 
                 {/* Yedekle Butonu — Download İkonuyla */}
-                <button
-                  onClick={handleExportAllThemes}
-                  title="Temaları Bilgisayara Yedekle"
-                  style={{
-                    background: 'white',
-                    border: '1px solid rgba(0,0,0,0.2)',
-                    borderRadius: 8,
-                    padding: '5px 12px',
-                    fontSize: 11,
-                    fontFamily: 'Poppins',
-                    fontWeight: '600',
-                    color: '#000',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    ...hoverBtn
-                  }}
-                  onMouseEnter={onHoverUp}
-                  onMouseLeave={onHoverOut}
-                  onMouseDown={onMouseDownAnim}
-                >
-                  <Download size={12} />
+                <button className="ck-btn" onClick={handleExportAllThemes} title="Temaları Bilgisayara Yedekle" style={{ padding: '4px 11px 6px', fontSize: 11 }}>
+                  <ChicletIcon name="yedekle" size={17} />
                   <span>Yedekle</span>
                 </button>
               </div>
@@ -1243,79 +978,28 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
                         {isConfirmingDelete ? (
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }} onClick={e => e.stopPropagation()}>
                             <span style={{ fontSize: 10, fontWeight: 700, color: '#b91c1c' }}>Silinsin mi?</span>
-                            <button
-                              onClick={(e) => {
+                            <button className="ck-btn ck-red" onClick={(e) => {
                                 e.stopPropagation();
                                 deleteCustomTheme(theme.id);
                                 setSavedThemes(getSavedCustomThemes());
                                 setDeleteConfirmId(null);
-                              }}
-                              style={{
-                                background: '#ef4444',
-                                color: 'white',
-                                border: '1px solid #000',
-                                borderRadius: 4,
-                                padding: '1px 6px',
-                                fontSize: 10,
-                                fontWeight: 700,
-                                cursor: 'pointer'
-                              }}
-                            >
+                              }} style={{ height: 22, padding: '0 7px 2px', borderRadius: 6, fontSize: 10, fontWeight: 700 }}>
                               Evet
                             </button>
-                            <button
-                              onClick={(e) => {
+                            <button className="ck-btn" onClick={(e) => {
                                 e.stopPropagation();
                                 setDeleteConfirmId(null);
-                              }}
-                              style={{
-                                background: 'white',
-                                border: '1px solid #000',
-                                borderRadius: 4,
-                                padding: '1px 6px',
-                                fontSize: 10,
-                                fontWeight: 600,
-                                cursor: 'pointer'
-                              }}
-                            >
+                              }} style={{ height: 22, padding: '0 7px 2px', borderRadius: 6, fontSize: 10 }}>
                               İptal
                             </button>
                           </div>
                         ) : (
                           <div style={{ display: 'flex', gap: 4 }}>
-                            <button
-                              onClick={(e) => handleStartEditTheme(theme, e)}
-                              title="Düzenle"
-                              style={{
-                                background: '#FCEDF1',
-                                border: '1px solid #000',
-                                borderRadius: 6,
-                                padding: '2px 8px',
-                                fontSize: 11,
-                                fontWeight: '600',
-                                cursor: 'pointer'
-                              }}
-                            >
-                              ✏️ Düzenle
-                            </button>
-                            <button
-                              onClick={(e) => {
+                            <button className="ck-btn" onClick={(e) => handleStartEditTheme(theme, e)} title="Düzenle" style={{ height: 25, padding: '0 7px 2px', fontSize: 11, gap: 3 }}><ChicletIcon name="boya" size={16} /> Düzenle</button>
+                            <button className="ck-btn ck-red" onClick={(e) => {
                                 e.stopPropagation();
                                 setDeleteConfirmId(theme.id);
-                              }}
-                              title="Sil"
-                              style={{
-                                background: '#F19191',
-                                border: '1px solid #000',
-                                borderRadius: 6,
-                                padding: '2px 8px',
-                                fontSize: 11,
-                                fontWeight: '600',
-                                cursor: 'pointer'
-                              }}
-                            >
-                              🗑️ Sil
-                            </button>
+                              }} title="Sil" style={{ height: 25, padding: '0 7px 2px', fontSize: 11, gap: 3 }}><ChicletIcon name="cop" size={16} /> Sil</button>
                           </div>
                         )}
                       </div>
@@ -1335,23 +1019,11 @@ export default function ThemeStudioModal({ currentTheme, onSelectTheme, onClose,
                 alignItems: 'center',
                 gap: 10
               }}>
-                <span style={{ fontSize: 32 }}>🎨</span>
+                <ChicletIcon name="tema" size={44} />
                 <div style={{ fontSize: 14, fontWeight: '700', color: '#000', fontFamily: 'Poppins' }}>
                   Henüz özel bir duvar kağıdı oluşturmadın
                 </div>
-                <button
-                  onClick={() => { setEditingThemeId(null); setViewMode('draw'); }}
-                  style={{
-                    background: '#A2E5FF',
-                    border: '1.5px solid #000',
-                    borderRadius: 10,
-                    padding: '6px 16px',
-                    fontSize: 12,
-                    fontFamily: 'Poppins',
-                    fontWeight: '700',
-                    cursor: 'pointer'
-                  }}
-                >
+                <button className="ck-btn ck-blue" onClick={startNewDrawing} style={{ padding: '6px 16px 8px', borderRadius: 10, fontSize: 12, fontWeight: 700 }}>
                   + İlk Duvar Kağıdını Çiz
                 </button>
               </div>

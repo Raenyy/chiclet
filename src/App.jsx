@@ -94,6 +94,7 @@ export default function App() {
     setCurrentTheme(theme);
     setActiveThemeId(theme.id);
     broadcastThemeChange(theme, currentUser || 'Sen');
+    window.dispatchEvent(new CustomEvent('chiclet-theme-changed-by-me'));
   };
 
   const handleOpenThemeStudio = (view = 'quick') => {

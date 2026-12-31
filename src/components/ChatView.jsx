@@ -1,11 +1,12 @@
+import ChicletIcon from './ChicletIcon.jsx';
+import ChicletSticker from './ChicletSticker.jsx';
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Bot, UserPlus, Sticker, Mic, PhoneCall, Video, Search, LogOut } from 'lucide-react';
 import { askRealAi } from '../services/AiBotService';
 import { subscribeToThemeChanges } from '../services/ThemeService';
 import { p2pService, newId } from '../services/P2PService';
+import { searchEmojis } from '../data/emojiKeywords';
+import { STICKERS, getSticker, stickerText } from '../data/stickers';
 import InviteModal from './InviteModal.jsx';
-import PngIcon from './PngIcon.jsx';
-import EmojiIcon from '../assets/EmojiIcon.png';
 
 const EMOJI_CATEGORIES = [
   { id: 'smileys', name: '😀 Duygular', icon: '😀', emojis: ['😀','😃','😄','😁','😆','😅','😂','🤣','😊','😇','🙂','🙃','😉','😌','😍','🥰','😘','😗','😙','😚','😋','😛','😜','🤪','😝','🤑','🤗','🤭','🤫','🤔','🤐','🤨','😐','😑','😶','😏','😒','🙄','😬','🤥','😔','😪','🤤','😴','😷','🤒','🤕','🤢','🤮','🤧','🥵','🥶','🥴','😵','🤯','🤠','🥳','🥸','😎','🤓','🧐','😕','😟','🙁','😮','😯','😲','😳','🥺','😦','😧','😨','😰','😥','😢','😭','😱','😖','😣','😞','😓','😩','😫','🥱','😤','😡','😠','🤬','😈','👿','💀','💩','🤡','👹','👺','👻','👽','👾','🤖'] },
@@ -30,6 +31,9 @@ const DEFAULT_STICKERS = [
 const nowTime = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const TYPING_SEND_INTERVAL = 1500; // "yazıyor" sinyali en fazla bu sıklıkta gönderilir
 const TYPING_TTL = 3500;            // sinyal gelmezse bu süre sonra gösterge kaybolur
+
+// Sistem mesajlarının simgesi (yedek dosyasında emoji olarak kalır)
+const SYSTEM_ICONS = { '✅': 'tamam', '👋': 'giris', '🍬': 'davet', '📵': 'kapat', '🚪': 'cikis', '🎨': 'tema', '📌': 'sabitle' };
 
 export default function ChatView({
   user, isMiniMode, currentTheme, opacity = 0.88,
@@ -110,7 +114,7 @@ export default function ChatView({
         return;
       }
       p2pService.sendCallInvite(mode);
-      addSystem(`Odaya ${label} sohbet daveti gönderdin.`, { icon: '👋' });
+      addSystem(`Odaya ${label} sohbet daveti gönderdin.`, { icon: '🍬' });
     };
     window.addEventListener('chiclet-send-call-invite', onSendInvite);
     return () => window.removeEventListener('chiclet-send-call-invite', onSendInvite);
@@ -181,7 +185,7 @@ export default function ChatView({
       const lines = messagesRef.current.map(m => {
         if (m.type === 'system') return `[${m.time}] * ${m.sender ? '@' + m.sender + ' ' : ''}${m.text}`;
         if (m.type === 'call_invite') return `[${m.time}] * @${m.sender} ${m.mode === 'voice' ? 'sesli' : 'görüntülü'} sohbete davet etti`;
-        const body = m.type === 'sticker' ? `[çıkartma ${m.stickerData?.emoji || ''}]` : m.text;
+        const body = m.type === 'sticker' ? `[çıkartma ${stickerText(m.stickerData)}]` : m.text;
         const reply = m.replyToSender ? ` (↩ @${m.replyToSender}: ${m.replyToText || ''})` : '';
         return `[${m.time}] ${m.isAi ? '@ai' : m.sender}${reply}: ${body}`;
       });
@@ -197,19 +201,14 @@ export default function ChatView({
     });
   }, [user, onRegisterExport]);
 
-  const prevThemeIdRef = useRef(currentTheme?.id);
+  // Duvar kağıdı bildirimi: değiştiren kim olursa olsun herkeste tek satır
   useEffect(() => {
-    if (prevThemeIdRef.current && prevThemeIdRef.current !== currentTheme?.id) {
-      addSystem('duvar kağıdını değiştirdi', { sender: user || 'Sen', icon: '🎨' });
-    }
-    prevThemeIdRef.current = currentTheme?.id;
-  }, [currentTheme?.id, user]);
-
-  useEffect(() => {
-    const unsubscribe = subscribeToThemeChanges((newTheme, byUser) => {
-      if (byUser && byUser !== user) addSystem('duvar kağıdını değiştirdi', { sender: byUser, icon: '🎨', fromOthers: true });
+    const onMine = () => addSystem('duvar kağıdını değiştirdi', { sender: user || 'Sen', icon: '🎨' });
+    window.addEventListener('chiclet-theme-changed-by-me', onMine);
+    const unsubscribe = subscribeToThemeChanges((_, byUser) => {
+      addSystem('duvar kağıdını değiştirdi', { sender: byUser, icon: '🎨', fromOthers: true });
     });
-    return unsubscribe;
+    return () => { window.removeEventListener('chiclet-theme-changed-by-me', onMine); unsubscribe(); };
   }, [user]);
 
   // Kısayollar: "/" mesaj kutusuna odaklar, Alt+E emoji, Alt+S çıkartma (bir yazı alanındayken çalışmaz)
@@ -272,7 +271,7 @@ export default function ChatView({
   };
 
     const currentCategory = EMOJI_CATEGORIES.find(c => c.id === activeEmojiTab) || EMOJI_CATEGORIES[0];
-  const displayedEmojis = emojiSearch.trim() ? EMOJI_CATEGORIES.flatMap(c => c.emojis) : currentCategory.emojis;
+  const displayedEmojis = emojiSearch.trim() ? searchEmojis(emojiSearch, EMOJI_CATEGORIES) : currentCategory.emojis;
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative', minHeight: 0 }}>
@@ -282,54 +281,16 @@ export default function ChatView({
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
             <span style={{ fontSize: '13px', fontWeight: '700', color: '#333333', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>@{user || 'Kullaniciadin'}</span>
             {isVoiceConnected && !isVoicePanelVisible && (
-              <button onClick={onShowVoicePanel} title="Ses panelini göster" style={{ fontSize: '10px', background: '#9de3fe', color: '#000', padding: '2px 7px', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '3px', border: '1px solid #000', cursor: 'pointer', flexShrink: 0, fontFamily: 'inherit', fontWeight: 700 }}>
-                <Mic size={10} /> Seste
-              </button>
+              <button className="ck-btn ck-blue" onClick={onShowVoicePanel} title="Ses panelini göster" style={{ height: 22, padding: '0 7px 2px', fontSize: 10, fontWeight: 700, gap: 3 }}><ChicletIcon name="mikrofon" size={14} /> Seste</button>
             )}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-            <button
-              onClick={() => setIsInviteModalOpen(true)}
-              style={{
-                background: '#e6d3d9',
-                border: 'none',
-                color: '#444444',
-                borderRadius: '12px',
-                padding: '4px 10px',
-                whiteSpace: 'nowrap',
-                fontSize: '11px',
-                fontWeight: '600',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                fontFamily: 'inherit'
-              }}
-            >
-              <UserPlus size={11} />
+            <button className="ck-btn" onClick={() => setIsInviteModalOpen(true)} style={{ height: 25, padding: '0 9px 2px', fontSize: 11 }}>
+              <ChicletIcon name={connectedPeerCount > 0 ? 'kisiler' : 'davet'} size={17} />
               {connectedPeerCount > 0 ? 'Oda (' + (connectedPeerCount + 1) + ')' : 'Davet Et'}
             </button>
             {connectedPeerCount > 0 && (
-              <button
-                onClick={handleLeaveChatRoom}
-                title="Odadan Ayrıl"
-                style={{
-                  background: '#fca5a5',
-                  border: '1px solid #000',
-                  color: '#000',
-                  padding: '3px 10px',
-                  borderRadius: '12px',
-                  fontSize: '11px',
-                  fontWeight: '600',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  fontFamily: 'inherit'
-                }}
-              >
-                <LogOut size={11} color="#000" /> Ayrıl
-              </button>
+              <button className="ck-btn ck-red" onClick={handleLeaveChatRoom} title="Odadan Ayrıl" style={{ height: 25, padding: '0 9px 2px', fontSize: 11 }}><ChicletIcon name="cikis" size={17} /> Ayrıl</button>
             )}
           </div>
         </div>
@@ -372,7 +333,7 @@ export default function ChatView({
             if (msg.type === 'system') {
               return (
                 <div key={msg.id} data-msg-id={msg.id} style={{ alignSelf: 'center', maxWidth: '95%', margin: '2px 0', padding: '4px 12px', borderRadius: '14px', background: '#fff0f3', border: '1px solid #000', color: '#000', fontSize: '11px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', justifyContent: 'center', textAlign: 'center', position: 'relative', zIndex: 1 }}>
-                  <span style={{ fontSize: '11px' }}>{msg.icon || '📌'}</span>
+                  <ChicletIcon name={SYSTEM_ICONS[msg.icon] || 'sabitle'} size={16} />
                   {msg.sender && <span style={{ color: '#000', fontWeight: '800' }}>@{msg.sender}</span>}
                   <span>{msg.text}</span>
                 </div>
@@ -387,7 +348,7 @@ export default function ChatView({
                   <div style={{ background: joined ? '#9de3fe' : '#ffffff', border: '2px solid #000', borderRadius: '12px', padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', boxShadow: '0 3px 0 #000', flexWrap: 'wrap' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
                       <div style={{ width: '30px', height: '30px', flexShrink: 0, borderRadius: '8px', border: '1.5px solid #000', background: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        {isVoice ? <PhoneCall size={15} color="#000" /> : <Video size={15} color="#000" />}
+                        <ChicletIcon name={isVoice ? 'ses' : 'kamera'} size={20} />
                       </div>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: '12px', fontWeight: '800', color: '#000' }}>@{msg.sender} seni {isVoice ? 'sesli' : 'görüntülü'} sohbete davet ediyor</div>
@@ -395,9 +356,9 @@ export default function ChatView({
                       </div>
                     </div>
                     {joined ? (
-                      <span style={{ background: '#bbf7d0', border: '1.5px solid #000', borderRadius: '8px', color: '#000', padding: '4px 8px', fontSize: '10px', fontWeight: '700' }}>Katıldın ✓</span>
+                      <span style={{ background: '#bbf7d0', border: '1.5px solid #000', borderRadius: '8px', color: '#000', padding: '4px 8px', fontSize: '10px', fontWeight: '700' }}>Katıldın</span>
                     ) : (
-                      <button onClick={() => onJoinCall?.(msg.mode, msg.senderPeerId)} className="chiclet-btn-primary" style={{ padding: '5px 12px', fontSize: '11px', fontWeight: '700', flexShrink: 0 }}>
+                      <button className="ck-btn ck-blue" onClick={() => onJoinCall?.(msg.mode, msg.senderPeerId)} style={{ padding: '4px 12px 6px', fontSize: 11, fontWeight: 700 }}>
                         {isVoice ? 'Sese Katıl' : 'Görüntülüye Katıl'}
                       </button>
                     )}
@@ -406,7 +367,7 @@ export default function ChatView({
               );
             }
 
-            const replyText = msg.text || (msg.type === 'sticker' ? msg.stickerData?.emoji : '');
+            const replyText = msg.type === 'sticker' ? stickerText(msg.stickerData) : (msg.text || '');
             return (
               <div
                 key={msg.id}
@@ -423,7 +384,7 @@ export default function ChatView({
               >
                 {!isMiniMode && (
                   <span style={{ fontSize: '10px', fontWeight: '700', marginBottom: '3px', color: msg.isAi ? '#2563eb' : '#444', textAlign: msg.isUser ? 'right' : 'left', paddingLeft: msg.isUser ? 0 : '4px', paddingRight: msg.isUser ? '4px' : 0 }}>
-                    {msg.isAi ? '🤖 @ai' : msg.sender} · {msg.time} <span className="chiclet-reply-hint" style={{ color: '#2563eb' }}>↩ yanıtla</span>
+                    {msg.isAi ? <><span style={{ display: 'inline-block', verticalAlign: '-3px', marginRight: 3 }}><ChicletIcon name="robot" size={15} /></span>@ai</> : msg.sender} · {msg.time} <span className="chiclet-reply-hint" style={{ color: '#2563eb' }}>↩ yanıtla</span>
                   </span>
                 )}
                 {msg.replyToId && (
@@ -435,8 +396,10 @@ export default function ChatView({
                     <span style={{ color: '#0284c7', fontWeight: 700 }}>@{msg.replyToSender}</span> {msg.replyToText}
                   </div>
                 )}
-                {msg.type === 'sticker' ? (
-                  <div style={{ fontSize: '40px', lineHeight: 1, textAlign: msg.isUser ? 'right' : 'left' }}>{msg.stickerData?.emoji}</div>
+                {msg.type === 'sticker' && getSticker(msg.stickerData?.id) ? (
+                  <div style={{ alignSelf: msg.isUser ? 'flex-end' : 'flex-start', padding: '2px 0' }}><ChicletSticker id={msg.stickerData.id} size={isMiniMode ? 88 : 136} /></div>
+                ) : msg.type === 'sticker' ? (
+                  <div style={{ fontSize: '40px', lineHeight: 1, textAlign: msg.isUser ? 'right' : 'left' }}>{stickerText(msg.stickerData)}</div>
                 ) : (
                   <div style={{
                     background: msg.isUser ? (currentTheme?.userBubbleBg || '#9de3fe') : (currentTheme?.aiBubbleBg || '#ffffff'),
@@ -478,7 +441,7 @@ export default function ChatView({
 
           {isAiTyping && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#2563eb', fontSize: '11px', fontWeight: 700, position: 'relative', zIndex: 1 }}>
-              <Bot size={12} /><span>@ai yazıyor...</span>
+              <ChicletIcon name="robot" size={17} /><span>@ai yazıyor...</span>
             </div>
           )}
         <div ref={messagesEndRef} />
@@ -488,7 +451,7 @@ export default function ChatView({
       {showEmojiPanel && (
         <div ref={emojiPanelRef} style={{ position: 'absolute', bottom: isMiniMode ? '48px' : '60px', left: '8px', right: isMiniMode ? '8px' : 'auto', width: isMiniMode ? 'auto' : '280px', maxHeight: isMiniMode ? '145px' : 'min(310px,calc(100% - 75px))', background: '#fff0f3', border: '2px solid #000', borderRadius: '14px', padding: isMiniMode ? '6px 8px' : '10px', zIndex: 60, boxShadow: '0 8px 24px rgba(0,0,0,0.15)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: '#ffffff', padding: isMiniMode ? '3px 6px' : '5px 8px', borderRadius: '8px', border: '1.5px solid #000' }}>
-            <Search size={isMiniMode ? 10 : 12} color="#000" />
+            <ChicletIcon name="ara" size={isMiniMode ? 14 : 16} />
             <input type="text" value={emojiSearch} onChange={(e) => setEmojiSearch(e.target.value)} placeholder="Emoji ara..." style={{ background: 'transparent', border: 'none', color: '#000', fontSize: isMiniMode ? '10px' : '11px', fontWeight: '600', outline: 'none', width: '100%', fontFamily: 'inherit' }} />
           </div>
           {!emojiSearch && (
@@ -501,6 +464,9 @@ export default function ChatView({
             </div>
           )}
           <div style={{ flex: 1, overflowY: 'auto', display: 'grid', gridTemplateColumns: isMiniMode ? 'repeat(6,1fr)' : 'repeat(7,1fr)', gap: '3px', maxHeight: isMiniMode ? '85px' : '190px' }}>
+            {displayedEmojis.length === 0 && (
+              <div style={{ gridColumn: '1 / -1', fontSize: '11px', color: '#555', textAlign: 'center', padding: '14px 4px' }}>Buna uyan emoji yok. "gül", "ateş", "kedi" gibi dene.</div>
+            )}
             {displayedEmojis.map((emoji, idx) => (
               <button key={idx} onClick={() => handleEmojiClick(emoji)} style={{ background: 'transparent', border: 'none', fontSize: isMiniMode ? '16px' : '19px', cursor: 'pointer', padding: isMiniMode ? '2px' : '3px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                 onMouseEnter={(e) => e.currentTarget.style.background = '#fecdd6'}
@@ -512,8 +478,20 @@ export default function ChatView({
       )}
 
       {showStickerPanel && (
-        <div ref={stickerPanelRef} style={{ position: 'absolute', bottom: isMiniMode ? '48px' : '60px', left: isMiniMode ? '8px' : '40px', right: isMiniMode ? '8px' : 'auto', width: isMiniMode ? 'auto' : '200px', maxHeight: isMiniMode ? '135px' : '220px', background: '#fff0f3', border: '2px solid #000', borderRadius: '14px', padding: isMiniMode ? '6px 8px' : '10px', zIndex: 50, boxShadow: '0 8px 24px rgba(0,0,0,0.15)', overflowY: 'auto' }}>
-          <div style={{ fontSize: '10px', color: '#000', marginBottom: '6px', fontWeight: '800', textTransform: 'uppercase' }}>Çıkartmalar</div>
+        <div ref={stickerPanelRef} className="cs-panel" style={{ position: 'absolute', bottom: isMiniMode ? '48px' : '60px', left: '8px', right: isMiniMode ? '8px' : 'auto', width: isMiniMode ? 'auto' : 'min(312px,calc(100% - 16px))', maxHeight: isMiniMode ? '145px' : 'min(330px,calc(100% - 75px))', background: '#fff0f3', border: '2px solid #000', borderRadius: '14px', padding: isMiniMode ? '6px 8px' : '10px', zIndex: 50, boxShadow: '0 8px 24px rgba(0,0,0,0.15)', overflow: 'hidden auto' }}>
+          {[['Hareketli', true], ['Sabit', false]].map(([title, moves]) => (
+            <React.Fragment key={title}>
+              <div style={{ fontSize: isMiniMode ? '10px' : '12px', color: '#000', margin: '0 2px 4px', fontWeight: '700' }}>{title}</div>
+              <div style={{ display: 'grid', gridTemplateColumns: isMiniMode ? 'repeat(auto-fill,minmax(50px,1fr))' : 'repeat(auto-fill,minmax(64px,1fr))', gap: '4px', marginBottom: '10px' }}>
+                {STICKERS.filter(s => s.moves === moves).map(s => (
+                  <button key={s.id} className="cs-pick" title={s.label} aria-label={s.label} onClick={() => sendMessage(s.emoji, 'sticker', { id: s.id, emoji: s.emoji, label: s.label })}>
+                    <ChicletSticker id={s.id} size={isMiniMode ? 40 : 54} hoverOnly />
+                  </button>
+                ))}
+              </div>
+            </React.Fragment>
+          ))}
+          <div style={{ fontSize: isMiniMode ? '10px' : '12px', color: '#000', margin: '0 2px 4px', fontWeight: '700' }}>Emoji</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
             {DEFAULT_STICKERS.map(s => (
               <button key={s.id} onClick={() => sendMessage(s.emoji, 'sticker', { emoji: s.emoji, label: s.label })} title={s.label} style={{ background: '#ffffff', border: '1.5px solid #000', borderRadius: '8px', padding: isMiniMode ? '3px' : '5px', cursor: 'pointer', fontSize: isMiniMode ? '18px' : '22px' }}
@@ -531,18 +509,18 @@ export default function ChatView({
             <span style={{ color: '#5bc8f5', fontWeight: 600 }}>↩ @{replyingTo.sender}</span>
             <span style={{ color: '#333', marginLeft: '6px' }}>{replyingTo.text?.slice(0, 50)}{replyingTo.text?.length > 50 ? '...' : ''}</span>
           </div>
-          <button onClick={() => setReplyingTo(null)} style={{ background: 'none', border: 'none', color: '#666', cursor: 'pointer', fontSize: '14px' }}>✕</button>
+          <button className="ck-btn" onClick={() => setReplyingTo(null)} style={{ width: 20, height: 20, borderRadius: 6 }}><ChicletIcon name="cik" size={11} /></button>
         </div>
       )}
       {pendingIncomingCall && (
         <div style={{ margin: isMiniMode ? '0 4px 4px 4px' : '0 10px 6px 10px', padding: '8px 10px', background: '#ffffff', border: '2px solid #000', borderRadius: '12px', boxShadow: '0 3px 0 #000', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', flexShrink: 0, position: 'relative', zIndex: 20, animation: 'chicletRing 1.2s ease-in-out infinite' }}>
           <div style={{ fontSize: '12px', color: '#000', fontWeight: 600, minWidth: 0 }}>
-            {pendingIncomingCall.mode === 'video' ? '📹' : '🎙️'} <b>@{pendingIncomingCall.username}</b> seni {pendingIncomingCall.mode === 'video' ? 'görüntülü' : 'sesli'} arıyor
+            <span style={{ display: 'inline-block', verticalAlign: '-5px', marginRight: 3 }}><ChicletIcon name={pendingIncomingCall.mode === 'video' ? 'kamera' : 'ses'} size={20} /></span> <b>@{pendingIncomingCall.username}</b> seni {pendingIncomingCall.mode === 'video' ? 'görüntülü' : 'sesli'} arıyor
             {callMode && callMode !== pendingIncomingCall.mode && <div style={{ fontSize: '10px', color: '#666' }}>Kabul edersen mevcut aramadan çıkılır</div>}
           </div>
           <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
-            <button onClick={onAcceptIncomingCall} style={{ padding: '4px 12px', background: '#22c55e', color: 'white', border: '1.5px solid #000', borderRadius: '8px', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}>Kabul Et</button>
-            <button onClick={onDeclineIncomingCall} style={{ padding: '4px 12px', background: '#fde8e8', color: '#b91c1c', border: '1.5px solid #000', borderRadius: '8px', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}>Reddet</button>
+            <button className="ck-btn ck-blue" onClick={onAcceptIncomingCall} style={{ height: 28, padding: '0 10px 2px', fontSize: 11, fontWeight: 700 }}><ChicletIcon name="ses" size={17} /> Kabul Et</button>
+            <button className="ck-btn ck-red" onClick={onDeclineIncomingCall} style={{ height: 28, padding: '0 10px 2px', fontSize: 11, fontWeight: 700 }}><ChicletIcon name="kapat" size={17} /> Reddet</button>
           </div>
         </div>
       )}
@@ -560,30 +538,8 @@ export default function ChatView({
         position: 'relative',
         zIndex: 10
       }}>
-        <button
-          ref={emojiBtnRef}
-          onClick={() => { setShowEmojiPanel(!showEmojiPanel); setShowStickerPanel(false); }}
-          title="Emojiler"
-          style={{ width: 26, height: 26, background: '#FCEDF1', border: '1px black solid', boxShadow: '1px 1px 4px rgba(0,0,0,0.25)', borderRadius: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, padding: 0, transition: 'transform 0.1s ease, box-shadow 0.1s ease' }}
-          onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '1px 3px 6px rgba(0,0,0,0.20)'; }}
-          onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = '1px 1px 4px rgba(0,0,0,0.25)'; }}
-          onMouseDown={e => { e.currentTarget.style.transform = 'translateY(1px) scale(0.96)'; e.currentTarget.style.boxShadow = '0px 0px 2px rgba(0,0,0,0.15)'; }}
-          onMouseUp={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '1px 3px 6px rgba(0,0,0,0.20)'; }}
-        >
-          <PngIcon src={EmojiIcon} size={15} />
-        </button>
-        <button
-          ref={stickerBtnRef}
-          onClick={() => { setShowStickerPanel(!showStickerPanel); setShowEmojiPanel(false); }}
-          title="Çıkartma"
-          style={{ width: 26, height: 26, background: '#FCEDF1', border: '1px black solid', boxShadow: '1px 1px 4px rgba(0,0,0,0.25)', borderRadius: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, transition: 'transform 0.1s ease, box-shadow 0.1s ease' }}
-          onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '1px 3px 6px rgba(0,0,0,0.20)'; }}
-          onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = '1px 1px 4px rgba(0,0,0,0.25)'; }}
-          onMouseDown={e => { e.currentTarget.style.transform = 'translateY(1px) scale(0.96)'; e.currentTarget.style.boxShadow = '0px 0px 2px rgba(0,0,0,0.15)'; }}
-          onMouseUp={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '1px 3px 6px rgba(0,0,0,0.20)'; }}
-        >
-          <Sticker size={14} color="#000" />
-        </button>
+        <button className={'ck-btn ck-sq' + (showEmojiPanel ? ' ck-blue' : '')} ref={emojiBtnRef} onClick={() => { setShowEmojiPanel(!showEmojiPanel); setShowStickerPanel(false); }} title="Emojiler"><ChicletIcon name="ifade" size={20} /></button>
+        <button className={'ck-btn ck-sq' + (showStickerPanel ? ' ck-blue' : '')} ref={stickerBtnRef} onClick={() => { setShowStickerPanel(!showStickerPanel); setShowEmojiPanel(false); }} title="Çıkartma"><ChicletIcon name="cikartma" size={20} /></button>
         <input
           ref={inputRef}
           type="text"
@@ -598,17 +554,7 @@ export default function ChatView({
             outline: 'none', minWidth: 0
           }}
         />
-        <button
-          onClick={() => sendMessage(inputText)}
-          title="Gönder"
-          style={{ width: 26, height: 26, background: '#A2E5FF', border: '1px black solid', boxShadow: '1px 1px 4px rgba(0,0,0,0.25)', borderRadius: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, transition: 'transform 0.1s ease, box-shadow 0.1s ease' }}
-          onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '1px 3px 6px rgba(0,0,0,0.20)'; }}
-          onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = '1px 1px 4px rgba(0,0,0,0.25)'; }}
-          onMouseDown={e => { e.currentTarget.style.transform = 'translateY(1px) scale(0.96)'; e.currentTarget.style.boxShadow = '0px 0px 2px rgba(0,0,0,0.15)'; }}
-          onMouseUp={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '1px 3px 6px rgba(0,0,0,0.20)'; }}
-        >
-          <Send size={14} color="#000" />
-        </button>
+        <button className="ck-btn ck-sq ck-blue" onClick={() => sendMessage(inputText)} title="Gönder"><ChicletIcon name="gonder" size={20} /></button>
       </div>
 
       {isInviteModalOpen && (<InviteModal user={user} onClose={() => setIsInviteModalOpen(false)} />)}

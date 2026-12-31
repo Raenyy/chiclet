@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 let sharedCtx = null;
+let users = 0; // ses motorunu kullanan gösterge sayısı; sıfırlanınca motor uyutulur
 function getCtx() {
   if (!sharedCtx) {
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -24,6 +25,7 @@ export function useSpeaking(stream, enabled = true) {
     if (!ctx) return;
     let source;
     try { source = ctx.createMediaStreamSource(stream); } catch (_) { return; }
+    users++;
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 512;
     source.connect(analyser);
@@ -46,6 +48,8 @@ export function useSpeaking(stream, enabled = true) {
       clearInterval(timer);
       try { source.disconnect(); } catch (_) {}
       try { analyser.disconnect(); } catch (_) {}
+      // Arama bitince ses çıkışı açık kalmasın (bazı kulaklıklarda cızırtı yapıyor)
+      if (--users === 0) ctx.suspend().catch(() => {});
     };
   }, [stream, enabled]);
 

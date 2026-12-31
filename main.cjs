@@ -36,7 +36,7 @@ function setPassiveFocus(passive) {
 
 function createWindow() {
   const display = screen.getPrimaryDisplay();
-  const { x, y, width, height } = display.bounds;
+  let { x, y, width, height } = display.bounds;
 
   mainWindow = new BrowserWindow({
     x, y, width, height,
@@ -86,6 +86,19 @@ function createWindow() {
     if (key === lastShapeKey) return;
     lastShapeKey = key;
     mainWindow.setShape(shape);
+  });
+
+  // Oyun tam ekrana geçerken çözünürlüğü değiştirebilir → pencereyi yeni ekrana uydur
+  const onDisplayChange = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    ({ x, y, width, height } = screen.getPrimaryDisplay().bounds);
+    mainWindow.setBounds({ x, y, width, height });
+  };
+  screen.on('display-metrics-changed', onDisplayChange);
+  screen.on('display-removed', onDisplayChange);
+  mainWindow.once('closed', () => {
+    screen.off('display-metrics-changed', onDisplayChange);
+    screen.off('display-removed', onDisplayChange);
   });
 
   // ——— Odak yönetimi ———

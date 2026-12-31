@@ -1,36 +1,9 @@
+import ChicletIcon from './ChicletIcon.jsx';
 import React, { useState } from 'react';
-import PngIcon from './PngIcon.jsx';
 import chicletLogo from '../assets/ChicletLogoNew.jpg';
-import KameraIcon from '../assets/KameraIcon.png';
-import SabitlemeIcon from '../assets/SabitlemeIcon.png';
-import AramaIcon from '../assets/AramaIcon.png';
 
-const hoverBtn = {
-  transition: 'transform 0.1s ease, box-shadow 0.1s ease',
-};
-
-function IconBtn({ onClick, title, bg, active, children, style = {}, ...rest }) {
-  return (
-    <button
-      onClick={onClick}
-      title={title}
-      style={{
-        width: 26, height: 26, flexShrink: 0,
-        background: bg,
-        boxShadow: active ? '0 0 0 2px #A2E5FF, 1px 1px 4px rgba(0,0,0,0.25)' : '1px 1px 4px rgba(0,0,0,0.25)',
-        borderRadius: 8, border: '1px black solid', cursor: 'pointer',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        padding: 0, ...hoverBtn, ...style
-      }}
-      onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = active ? '0 0 0 2px #A2E5FF, 1px 3px 6px rgba(0,0,0,0.20)' : '1px 3px 6px rgba(0,0,0,0.20)'; }}
-      onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = active ? '0 0 0 2px #A2E5FF, 1px 1px 4px rgba(0,0,0,0.25)' : '1px 1px 4px rgba(0,0,0,0.25)'; }}
-      onMouseDown={e => { e.currentTarget.style.transform = 'translateY(1px) scale(0.96)'; }}
-      onMouseUp={e => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
-      {...rest}
-    >
-      {children}
-    </button>
-  );
+function IconBtn({ active, children, ...rest }) {
+  return <button className={'ck-btn ck-sq' + (active ? ' ck-blue' : '')} {...rest}>{children}</button>;
 }
 
 export default function HeaderBar({
@@ -91,51 +64,30 @@ export default function HeaderBar({
       {/* Button Container — Sağa yaslı, tek sıra */}
       <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexShrink: 0, marginLeft: 'auto' }}>
         {/* Ses butonu */}
-        <IconBtn onClick={onToggleVoiceCall} title={isVoiceConnected ? 'Ses Paneli' : 'Sesli Arama'} bg={isVoiceConnected ? '#A2E5FF' : 'rgba(252,237,241,0.99)'} active={isVoiceConnected}>
-          <PngIcon src={AramaIcon} size={16} />
+        <IconBtn onClick={onToggleVoiceCall} title={isVoiceConnected ? 'Ses Paneli' : 'Sesli Arama'} active={isVoiceConnected}>
+          <ChicletIcon name="ses" size={20} />
         </IconBtn>
 
         {/* Kamera butonu */}
-        <IconBtn onClick={onToggleVideoCall} title={isVideoCallOpen ? 'Kamerayı Kapat' : 'Kamera Aç'} bg={isVideoCallOpen ? '#A2E5FF' : '#FCEDF1'} active={isVideoCallOpen}>
-          <PngIcon src={KameraIcon} size={16} />
+        <IconBtn onClick={onToggleVideoCall} title={isVideoCallOpen ? 'Görüntülü Aramayı Bitir' : 'Görüntülü Arama'} active={isVideoCallOpen}>
+          <ChicletIcon name="kamera" size={20} />
         </IconBtn>
 
         {/* Sabitle butonu */}
-        <IconBtn onClick={() => setIsPinned(!isPinned)} title={isPinned ? 'Sabitlemeyi Kaldır' : 'Sabitle'} bg={isPinned ? '#A2E5FF' : '#FCEDF1'} active={isPinned}>
-          <PngIcon src={SabitlemeIcon} size={16} />
+        <IconBtn onClick={() => setIsPinned(!isPinned)} title={isPinned ? 'Sabitlemeyi Kaldır' : 'Sabitle'} active={isPinned}>
+          <ChicletIcon name="sabitle" size={20} />
         </IconBtn>
 
         {/* Tema butonu */}
-        <IconBtn onClick={onOpenThemeStudio} title="Tema & Duvar Kağıdı" bg='#FCEDF1' style={{ boxShadow: '1px 1px 4px rgba(0,0,0,0.30)', fontSize: 14 }}>
-          🎨
+        <IconBtn onClick={onOpenThemeStudio} title="Tema & Duvar Kağıdı">
+          <ChicletIcon name="tema" size={20} />
         </IconBtn>
 
         {/* Sarı minimize */}
-        <button
-          ref={minimizeBtnRef}
-          onClick={onMinimizeToEmblem}
-          title="Simge Moduna Küçült"
-          style={{ width: 26, height: 26, flexShrink: 0, background: '#F7D797', boxShadow: '1px 1px 4px rgba(0,0,0,0.30), 0px 2px 2px rgba(0,0,0,0.25) inset', borderRadius: 8, border: '1px black solid', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, fontSize: 15, fontWeight: '900', color: '#1E1E1E', lineHeight: 1, ...hoverBtn }}
-          onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '1px 3px 6px rgba(0,0,0,0.20)'; }}
-          onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = '1px 1px 4px rgba(0,0,0,0.30), 0px 2px 2px rgba(0,0,0,0.25) inset'; }}
-          onMouseDown={e => { e.currentTarget.style.transform = 'translateY(1px) scale(0.96)'; }}
-          onMouseUp={e => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
-        >
-          &#8722;
-        </button>
+        <button className="ck-btn ck-sq ck-yellow" ref={minimizeBtnRef} onClick={onMinimizeToEmblem} title="Simge Moduna Küçült"><ChicletIcon name="kucult" size={18} /></button>
 
         {/* Kırmızı kapat — Onay dialogu tetikler */}
-        <button
-          onClick={() => setShowLogoutConfirm(true)}
-          title="Çıkış Yap"
-          style={{ width: 26, height: 26, flexShrink: 0, background: '#F19191', boxShadow: '1px 1px 4px rgba(0,0,0,0.30), 0px 1px 3px rgba(0,0,0,0.25) inset', borderRadius: 8, border: '1px black solid', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, fontSize: 13, fontWeight: '700', color: '#1E1E1E', lineHeight: 1, ...hoverBtn }}
-          onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '1px 3px 6px rgba(0,0,0,0.20)'; }}
-          onMouseLeave={e => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = '1px 1px 4px rgba(0,0,0,0.30), 0px 2px 2px rgba(0,0,0,0.25) inset'; }}
-          onMouseDown={e => { e.currentTarget.style.transform = 'translateY(1px) scale(0.96)'; }}
-          onMouseUp={e => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
-        >
-          &#10005;
-        </button>
+        <button className="ck-btn ck-sq ck-red" onClick={() => setShowLogoutConfirm(true)} title="Çıkış Yap"><ChicletIcon name="cik" size={17} /></button>
       </div>
     </div>
 
@@ -181,54 +133,12 @@ export default function HeaderBar({
           <div style={{ fontSize: '11px', color: '#666', textAlign: 'center', lineHeight: '1.5' }}>
             Çıkarsan mesajlar silinecek ve odadan ayrılacaksın. İstersen önce sohbeti bir dosyaya yedekleyebilirsin.
           </div>
-          <button
-            onClick={() => { onExportChat?.(); }}
-            title='Sohbeti .txt dosyası olarak kaydet'
-            style={{ width: '100%', padding: '7px 0', background: '#A2E5FF', border: '2px solid #000', borderRadius: '10px', fontSize: '12px', fontWeight: '700', color: '#1E1E1E', cursor: 'pointer', fontFamily: 'Poppins, sans-serif', boxShadow: '0 2px 0 #000' }}
-          >
-            💾 Sohbeti Yedekle
-          </button>
+          <button className="ck-btn ck-blue" onClick={() => { onExportChat?.(); }} title='Sohbeti .txt dosyası olarak kaydet' style={{ width: '100%', padding: '7px 0 9px', borderRadius: 10, fontSize: 12, fontWeight: 700 }}><ChicletIcon name="yedekle" size={19} /> Sohbeti Yedekle</button>
           <div style={{ display: 'flex', gap: '10px', width: '100%' }}>
-            <button
-              onClick={() => setShowLogoutConfirm(false)}
-              style={{
-                flex: 1, padding: '8px 0',
-                background: '#ffffff',
-                border: '2px solid #000',
-                borderRadius: '10px',
-                fontSize: '12px',
-                fontWeight: '700',
-                color: '#333',
-                cursor: 'pointer',
-                fontFamily: 'Poppins, sans-serif',
-                boxShadow: '0 2px 0 #000',
-                transition: 'transform 0.1s ease'
-              }}
-              onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-1px)'}
-              onMouseLeave={e => e.currentTarget.style.transform = ''}
-            >
+            <button className="ck-btn" onClick={() => setShowLogoutConfirm(false)} style={{ flex: 1, padding: '7px 0 9px', borderRadius: 10, fontSize: 12, fontWeight: 700 }}>
               Vazgeç
             </button>
-            <button
-              onClick={() => { setShowLogoutConfirm(false); onLogout(); }}
-              style={{
-                flex: 1, padding: '8px 0',
-                background: '#F19191',
-                border: '2px solid #000',
-                borderRadius: '10px',
-                fontSize: '12px',
-                fontWeight: '700',
-                color: '#1E1E1E',
-                cursor: 'pointer',
-                fontFamily: 'Poppins, sans-serif',
-                boxShadow: '0 2px 0 #000',
-                transition: 'transform 0.1s ease'
-              }}
-              onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-1px)'}
-              onMouseLeave={e => e.currentTarget.style.transform = ''}
-            >
-              Evet, Ayrıl
-            </button>
+            <button className="ck-btn ck-red" onClick={() => { setShowLogoutConfirm(false); onLogout(); }} style={{ flex: 1, padding: '7px 0 9px', borderRadius: 10, fontSize: 12, fontWeight: 700 }}><ChicletIcon name="cikis" size={19} /> Evet, Ayrıl</button>
           </div>
         </div>
       </div>

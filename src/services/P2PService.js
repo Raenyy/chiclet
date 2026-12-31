@@ -46,7 +46,11 @@ class P2PService {
     this.leftPeers = new Set();   // ayrılma bildirimi yapılmış peer'lar
     this.incomingChunks = new Map();
 
-    this.listeners = { message: [], join: [], leave: [], ready: [], call: [] };
+    this.listeners = { message: [], join: [], leave: [], ready: [], call: [], status: [] };
+    this.status = 'offline';           // 'offline' | 'connecting' | 'online'  (eşleştirme sunucusu)
+    this.pendingConnects = new Map();  // hedef kod -> sonucu bildiren fonksiyon
+    this.retryTimer = null;
+    this.retryCount = 0;
 
     // ——— Arama durumu ———
     this.callMode = null;          // null | 'voice' | 'video'
@@ -54,6 +58,9 @@ class P2PService {
     this.micMuted = false;
     this.camOn = true;
     this.deafened = false;
+    this.noMic = false;            // mikrofon yok → sadece dinleyici
+    this.callStartedAt = null;
+    this.peerMediaStates = new Map(); // akıştan önce gelen mikrofon/kamera durumları
     this.mediaCalls = new Map();   // peerId -> MediaConnection
     this.remotes = new Map();      // peerId -> { stream, username, camOn, micMuted }
     this.pendingCalls = new Map(); // peerId -> { mc, mode, username }
@@ -87,43 +94,75 @@ class P2PService {
     return this.on('call', cb);
   }
 
+  onStatus(cb) {
+    cb(this.status);
+    return this.on('status', cb);
+  }
+  setStatus(status) {
+    if (this.status === status) return;
+    this.status = status;
+    this.emit('status', status);
+  }
+
   // ——— Oturum ———
   init(username) {
     if (username) this.username = username;
     if (this.initPromise) return this.initPromise;
 
     this.username = username || this.username || 'Misafir';
-    const id = randomCode();
+    this.initPromise = new Promise((resolve) => this.openPeer(resolve));
+    return this.initPromise;
+  }
 
-    this.initPromise = new Promise((resolve, reject) => {
-      try {
-        const peer = new Peer(id, { debug: 1, config: { iceServers: ICE_SERVERS } });
-        this.peer = peer;
+  openPeer(resolve) {
+    const peer = new Peer(randomCode(), { debug: 0, config: { iceServers: ICE_SERVERS } });
+    this.peer = peer;
+    this.setStatus('connecting');
+    const isCurrent = () => this.peer === peer; // yenilenen/kapatılan eski oturumun olayları yok sayılır
 
-        peer.on('open', (openId) => {
-          this.peerId = openId;
-          this.isInitialized = true;
-          this.emit('ready', openId);
-          resolve(openId);
-        });
-        peer.on('connection', (conn) => this.setupDataConnection(conn, true));
-        peer.on('call', (mc) => this.handleIncomingMediaCall(mc));
-        peer.on('disconnected', () => { try { peer.reconnect(); } catch (_) {} });
-        peer.on('error', (err) => {
-          console.warn('[P2P]', err?.type || err);
-          if (err?.type === 'unavailable-id' && !this.isInitialized) {
-            // Çok düşük ihtimal: kod çakıştı → yeniden dene
-            this.initPromise = null;
-            try { peer.destroy(); } catch (_) {}
-            this.init(this.username).then(resolve, reject);
-          }
-        });
-      } catch (err) {
-        this.initPromise = null;
-        reject(err);
+    peer.on('open', (openId) => {
+      if (!isCurrent()) return;
+      this.peerId = openId;
+      this.isInitialized = true;
+      this.retryCount = 0;
+      this.setStatus('online');
+      this.emit('ready', openId);
+      resolve(openId);
+    });
+    peer.on('connection', (conn) => {
+      if (isCurrent()) this.setupDataConnection(conn, true);
+      else conn.close();
+    });
+    peer.on('call', (mc) => { if (isCurrent()) this.handleIncomingMediaCall(mc); else mc.close(); });
+
+    // Sunucu bağlantısı koptu: aynı kodla, giderek seyrekleşen aralıklarla yeniden dene
+    const retry = () => {
+      if (!isCurrent()) return;
+      this.setStatus('connecting');
+      clearTimeout(this.retryTimer);
+      const delay = Math.min(15000, 1000 * 2 ** this.retryCount++);
+      this.retryTimer = setTimeout(() => {
+        if (!isCurrent()) return;
+        if (peer.destroyed) this.openPeer(resolve); // hiç açılamamıştı → baştan
+        else if (peer.disconnected) { try { peer.reconnect(); } catch (_) {} }
+      }, delay);
+    };
+    peer.on('disconnected', retry);
+    peer.on('close', retry);
+    peer.on('error', (err) => {
+      if (err?.type === 'peer-unavailable') {
+        const target = String(err.message || '').split(' ').pop();
+        this.pendingConnects.get(target)?.({ success: false, error: 'Bu kodla açık bir oda bulunamadı. Kodu ve arkadaşının çevrimiçi olduğunu kontrol et.' });
+        return;
+      }
+      console.warn('[P2P]', err?.type || err);
+      // Çok düşük ihtimal: kod çakıştı → yeni kodla yeniden dene
+      if (err?.type === 'unavailable-id' && !this.isInitialized && isCurrent()) {
+        this.peer = null;
+        try { peer.destroy(); } catch (_) {}
+        this.openPeer(resolve);
       }
     });
-    return this.initPromise;
   }
 
   /** Yeni oda kodu üretir (mevcut odadan çıkar). */
@@ -133,22 +172,24 @@ class P2PService {
   }
 
   connectToPeerAsync(targetPeerId) {
-    if (!this.peer || !this.isInitialized) return Promise.resolve({ success: false, error: 'Oturum henüz hazır değil' });
+    if (!this.peer || !this.isInitialized) return Promise.resolve({ success: false, error: 'Henüz sunucuya bağlanılamadı, birkaç saniye sonra tekrar dene.' });
     const target = (targetPeerId || '').trim().toLowerCase();
-    if (!target) return Promise.resolve({ success: false, error: 'Kod boş' });
-    if (target === this.peerId) return Promise.resolve({ success: false, error: 'Kendi oda kodunuza bağlanamazsınız' });
+    if (!target) return Promise.resolve({ success: false, error: 'Önce arkadaşının kodunu yaz.' });
+    if (target === this.peerId) return Promise.resolve({ success: false, error: 'Bu senin kendi kodun. Arkadaşının kodunu yazmalısın.' });
 
     const existing = this.connections.get(target);
-    if (existing && existing.open) return Promise.resolve({ success: true });
+    if (existing && existing.open) return Promise.resolve({ success: true, already: true });
+    if (this.pendingConnects.has(target)) return Promise.resolve({ success: false, error: 'Bu odaya zaten bağlanılıyor…' });
 
     return new Promise((resolve) => {
       let done = false;
-      const finish = (res) => { if (!done) { done = true; clearTimeout(timer); resolve(res); } };
-      const timer = setTimeout(() => finish({ success: false, error: 'Bağlantı zaman aşımına uğradı. Kodu kontrol edin.' }), 10000);
+      const finish = (res) => { if (!done) { done = true; clearTimeout(timer); this.pendingConnects.delete(target); resolve(res); } };
+      const timer = setTimeout(() => finish({ success: false, error: 'Arkadaşına ulaşılamadı (zaman aşımı). İnternet ya da güvenlik duvarı engelliyor olabilir.' }), 10000);
+      this.pendingConnects.set(target, finish);
       try {
         const conn = this.peer.connect(target, { reliable: true, metadata: { username: this.username } });
         this.setupDataConnection(conn, false, () => finish({ success: true }));
-        conn.on('error', (err) => finish({ success: false, error: err?.type || 'Bağlantı kurulamadı' }));
+        conn.on('error', () => finish({ success: false, error: 'Bağlantı kurulamadı, tekrar dene.' }));
       } catch (e) {
         finish({ success: false, error: e.message });
       }
@@ -183,7 +224,7 @@ class P2PService {
         if (typeof total !== 'number' || total > MAX_CHUNK_TOTAL || index >= total) return;
         if (!this.incomingChunks.has(chunkId)) {
           if (this.incomingChunks.size > 20) return;
-          this.incomingChunks.set(chunkId, { total, received: 0, parts: new Array(total) });
+          this.incomingChunks.set(chunkId, { from: conn.peer, total, received: 0, parts: new Array(total) });
         }
         const tracker = this.incomingChunks.get(chunkId);
         if (tracker.parts[index] === undefined) tracker.received++;
@@ -199,11 +240,31 @@ class P2PService {
 
     conn.on('close', () => this.handlePeerGone(conn));
     conn.on('error', () => this.handlePeerGone(conn));
+    this.watchConnection(conn);
+  }
+
+  /** Uygulaması çöken / interneti giden kişi "kapandı" diyemez: bağlantı 10 sn geri gelmezse odadan düşür. */
+  watchConnection(conn) {
+    const pc = conn.peerConnection;
+    if (!pc) return;
+    let timer = null;
+    pc.addEventListener('iceconnectionstatechange', () => {
+      clearTimeout(timer);
+      if (pc.iceConnectionState !== 'disconnected') return;
+      timer = setTimeout(() => {
+        this.handlePeerGone(conn);
+        try { conn.close(); } catch (_) {}
+      }, 10000);
+    });
   }
 
   handlePeerGone(conn) {
     if (this.connections.get(conn.peer) !== conn) return;
     this.connections.delete(conn.peer);
+    this.peerCallModes.delete(conn.peer);
+    this.peerMediaStates.delete(conn.peer);
+    // Yarım kalan parçalı veriler birikip yeni gelenleri engellemesin
+    this.incomingChunks.forEach((t, id) => { if (t.from === conn.peer) this.incomingChunks.delete(id); });
     this.dropPeerMedia(conn.peer);
     this.announceLeave(conn.peer);
   }
@@ -242,9 +303,17 @@ class P2PService {
         return;
       case 'CALL_STATE':
         this.peerCallModes.set(conn.peer, data.mode || null);
-        if (!data.mode || data.mode !== this.callMode) this.dropPeerMedia(conn.peer);
+        this.peerMediaStates.delete(conn.peer); // yeni arama: eski mikrofon/kamera durumu geçersiz
+        this.handlePeerCallState(conn.peer, data.mode || null);
+        return;
+      case 'CALL_DECLINED':
+        // Reddedilen aramayı kapat; yoksa aynı kişi sonradan katılamıyor
+        if (!this.remotes.has(conn.peer)) this.closeMediaCall(conn.peer);
+        this.emit('message', data, conn.peer);
         return;
       case 'MEDIA_STATE': {
+        // Akıştan önce gelebilir → sakla, akış gelince uygulanır
+        this.peerMediaStates.set(conn.peer, { camOn: !!data.camOn, micMuted: !!data.micMuted });
         const r = this.remotes.get(conn.peer);
         if (r) {
           this.remotes.set(conn.peer, { ...r, camOn: !!data.camOn, micMuted: !!data.micMuted });
@@ -303,8 +372,13 @@ class P2PService {
   destroy() {
     this.leaveRoom();
     const peer = this.peer;
+    this.peer = null; // önce bırak: eski oturumun olayları artık yok sayılır
+    clearTimeout(this.retryTimer);
+    this.retryCount = 0;
+    // Yeni bağlantı kabul etmeyi hemen kes, ayrılma mesajı gittikten sonra tamamen kapat
+    try { peer?.disconnect(); } catch (_) {}
     setTimeout(() => { try { peer?.destroy(); } catch (_) {} }, 350);
-    this.peer = null;
+    this.setStatus('offline');
     this.peerId = null;
     this.isInitialized = false;
     this.initPromise = null;
@@ -320,6 +394,8 @@ class P2PService {
       camOn: this.camOn,
       deafened: this.deafened,
       acquiring: !!this.acquiring,
+      noMic: this.noMic,
+      startedAt: this.callStartedAt,
       remotes: Array.from(this.remotes.entries()).map(([peerId, r]) => ({ peerId, ...r })),
       pending: Array.from(this.pendingCalls.entries()).map(([peerId, p]) => ({ peerId, mode: p.mode, username: p.username }))
     };
@@ -332,19 +408,36 @@ class P2PService {
 
   async acquireMedia(mode) {
     const md = navigator.mediaDevices;
-    if (!md?.getUserMedia) return null;
-    if (mode === 'video') {
-      try { return await md.getUserMedia({ video: true, audio: true }); } catch (_) {}
+    this.noMic = false;
+    if (md?.getUserMedia) {
+      if (mode === 'video') {
+        try { return await md.getUserMedia({ video: true, audio: true }); } catch (_) {}
+      }
+      try { return await md.getUserMedia({ audio: true, video: false }); } catch (_) {}
     }
-    try { return await md.getUserMedia({ audio: true, video: false }); } catch (_) {}
-    return null;
+    // Mikrofon yok / izin verilmedi: sessiz bir kanalla yine de katıl, en azından dinleyebilsin
+    this.noMic = true;
+    const silent = this.createSilentStream();
+    if (mode === 'video' && md?.getUserMedia) {
+      try { (await md.getUserMedia({ video: true })).getVideoTracks().forEach(t => silent.addTrack(t)); } catch (_) {}
+    }
+    return silent;
+  }
+
+  createSilentStream() {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const dest = ctx.createMediaStreamDestination();
+    this.silentCtx = ctx;
+    return dest.stream;
   }
 
   /** Yerel medyayı hazırlar; farklı moddaki aramayı kapatır (sesli ve görüntülü aynı anda açık olamaz). */
   async enterMode(mode) {
     if (this.callMode === mode && this.localStream) return true;
     if (this.callMode === mode && this.acquiring) return false;
-    if (this.callMode) this.endCall();
+    // Mod değiştirirken "aramadan çıktım" (null) yayınlanmaz: karşı taraf bunu
+    // yeni çalan aramayı da iptal etmek olarak anlıyordu ve görüntü hiç bağlanmıyordu.
+    if (this.callMode) this.endCall({ switching: true });
     this.callMode = mode;
     this.micMuted = false;
     this.acquiring = true;
@@ -354,6 +447,7 @@ class P2PService {
     if (this.callMode !== mode) { stream?.getTracks().forEach(t => t.stop()); return false; }
     this.localStream = stream;
     this.camOn = !!stream && stream.getVideoTracks().length > 0;
+    this.callStartedAt = Date.now();
     this.broadcast({ type: 'CALL_STATE', mode });
     this.emitCall();
     return true;
@@ -362,12 +456,14 @@ class P2PService {
   /** Yeni arama başlatır: odadaki herkesi çaldırır (karşı taraf kabul etmeden katılmaz). */
   async startCall(mode) {
     if (!(await this.enterMode(mode))) return;
+    this.answerPending(mode); // aynı anda o da beni aradıysa doğrudan bağlan
     this.connections.forEach((_, peerId) => this.placeCall(peerId));
   }
 
   /** Davet kartından katılma: sadece o modda aramada olanlara bağlanır. */
   async joinCall(mode, inviterPeerId) {
     if (!(await this.enterMode(mode))) return;
+    this.answerPending(mode); // zaten çalan arama varsa ikinci bir arama açma, onu cevapla
     const targets = new Set();
     this.peerCallModes.forEach((m, pid) => { if (m === mode) targets.add(pid); });
     if (inviterPeerId && this.connections.has(inviterPeerId)) targets.add(inviterPeerId);
@@ -389,7 +485,9 @@ class P2PService {
     this.mediaCalls.set(peerId, mc);
     mc.on('stream', (stream) => {
       if (this.mediaCalls.get(peerId) !== mc) return;
-      this.remotes.set(peerId, { stream, username, camOn: stream.getVideoTracks().length > 0, micMuted: false });
+      const known = this.peerMediaStates.get(peerId);
+      const hasVideo = stream.getVideoTracks().length > 0;
+      this.remotes.set(peerId, { stream, username, camOn: hasVideo && (known ? known.camOn : true), micMuted: !!known?.micMuted });
       this.emitCall();
       // Karşı tarafa mevcut mikrofon/kamera durumumu bildir
       this.sendTo(peerId, { type: 'MEDIA_STATE', micMuted: this.micMuted, camOn: this.camOn });
@@ -436,15 +534,20 @@ class P2PService {
     if (!first) return;
     const mode = first.mode;
     if (!(await this.enterMode(mode))) return;
-    // Bu moddaki tüm bekleyen aramaları cevapla
+    this.answerPending(mode);
+    // Aramadaki diğer kişilere de bağlan (grup araması)
+    this.peerCallModes.forEach((m, pid) => { if (m === mode) this.placeCall(pid); });
+    this.emitCall();
+  }
+
+  /** Bu moddaki bekleyen (çalan) tüm aramaları cevaplar. */
+  answerPending(mode) {
     Array.from(this.pendingCalls.entries()).forEach(([pid, p]) => {
       if (p.mode !== mode) return;
       this.pendingCalls.delete(pid);
       try { p.mc.answer(this.localStream || undefined); } catch (_) {}
       this.wireMediaCall(p.mc, pid, p.username);
     });
-    // Aramadaki diğer kişilere de bağlan (grup araması)
-    this.peerCallModes.forEach((m, pid) => { if (m === mode) this.placeCall(pid); });
     this.emitCall();
   }
 
@@ -460,16 +563,45 @@ class P2PService {
     this.emitCall();
   }
 
-  endCall() {
+  endCall({ switching = false } = {}) {
     if (!this.callMode && !this.localStream && this.mediaCalls.size === 0) return;
     this.mediaCalls.forEach(mc => { try { mc.close(); } catch (_) {} });
     this.mediaCalls.clear();
     this.remotes.clear();
     if (this.localStream) this.localStream.getTracks().forEach(t => t.stop());
     this.localStream = null;
+    try { this.silentCtx?.close(); } catch (_) {}
+    this.silentCtx = null;
+    this.noMic = false;
+    this.callStartedAt = null;
+    if (!switching) this.deafened = false;
     const wasInCall = !!this.callMode;
     this.callMode = null;
-    if (wasInCall) this.broadcast({ type: 'CALL_STATE', mode: null });
+    if (wasInCall && !switching) this.broadcast({ type: 'CALL_STATE', mode: null });
+    this.emitCall();
+  }
+
+  /**
+   * Karşı taraf arama modunu değiştirdi. Sadece artık geçersiz olanlar kapatılır:
+   *  - ondan gelen ve hâlâ çalan arama, modu artık farklıysa
+   *  - kurulmuş bağlantı, artık benimle aynı aramada değilse
+   * Benim onu çaldırdığım ama henüz açmadığı arama bundan etkilenmez.
+   */
+  handlePeerCallState(peerId, mode) {
+    const pending = this.pendingCalls.get(peerId);
+    if (pending && pending.mode !== mode) {
+      this.pendingCalls.delete(peerId);
+      try { pending.mc.close(); } catch (_) {}
+      this.emitCall();
+    }
+    if (this.remotes.has(peerId) && mode !== this.callMode) this.closeMediaCall(peerId);
+  }
+
+  closeMediaCall(peerId) {
+    const mc = this.mediaCalls.get(peerId);
+    this.mediaCalls.delete(peerId);
+    this.remotes.delete(peerId);
+    try { mc?.close(); } catch (_) {}
     this.emitCall();
   }
 
