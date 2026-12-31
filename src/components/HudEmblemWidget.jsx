@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback } from 'react';
 import chicletLogo from '../assets/ChicletLogoNew.png';
 
-export default function HudEmblemWidget({ onExpand, unreadCount = 0, spawnPos = null, currentTheme }) {
+export default function HudEmblemWidget({ onExpand, unreadCount = 0, spawnPos = null, ringing = null, currentTheme }) {
   const [pos, setPos] = useState(() => {
     if (spawnPos && typeof spawnPos.x === 'number' && typeof spawnPos.y === 'number') {
       return { x: spawnPos.x, y: spawnPos.y };
@@ -26,6 +26,8 @@ export default function HudEmblemWidget({ onExpand, unreadCount = 0, spawnPos = 
 
     const onMove = (ev) => {
       if (!dragging.current) return;
+      // Tıklarken elin 1-2 piksel oynaması sürükleme sayılmasın (yoksa sohbet açılmıyordu)
+      if (!hasDragged.current && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5) return;
       hasDragged.current = true;
       setPos({
         x: Math.max(0, Math.min(window.innerWidth - 48, ev.clientX - dragOffset.current.x)),
@@ -55,13 +57,14 @@ export default function HudEmblemWidget({ onExpand, unreadCount = 0, spawnPos = 
       data-chiclet="true"
       onMouseDown={onMouseDown}
       onClick={handleClick}
-      title="Sohbeti Aç"
+      title={ringing ? `@${ringing.username} ${ringing.mode === 'video' ? 'görüntülü' : 'sesli'} arıyor — açmak için tıkla` : 'Sohbeti Aç'}
+      className={ringing ? 'chiclet-ringing' : undefined}
       style={{
         position: 'fixed',
         left: `${pos.x}px`,
         top: `${pos.y}px`,
-        width: '48px',
-        height: '48px',
+        width: '42px',
+        height: '42px',
         borderRadius: '50%',
         background: 'transparent',
         border: 'none',
@@ -106,7 +109,7 @@ export default function HudEmblemWidget({ onExpand, unreadCount = 0, spawnPos = 
           border: '1.5px solid #000000',
           boxShadow: '0 2px 5px rgba(0,0,0,0.3)'
         }}>
-          {unreadCount}
+          {unreadCount > 99 ? '99+' : unreadCount}
         </span>
       )}
     </div>

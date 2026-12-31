@@ -1,101 +1,156 @@
-const { app, BrowserWindow, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, nativeImage } = require('electron');
 const path = require('path');
 
 let mainWindow;
 
+/*
+ * ——— Overlay mimarisi ———
+ * Pencere tüm ekranı kaplar ama Windows'a sadece Chiclet öğelerinin olduğu
+ * dikdörtgenler "pencere" olarak bildirilir (setShape → SetWindowRgn).
+ *
+ *  - Şekil dışındaki her piksel işletim sistemi seviyesinde arkadaki uygulamaya
+ *    aittir: tıklamalar doğrudan arkaya gider, imleç takibi / IPC / polling yok.
+ *  - Tarayıcılar ve oyunlar pencereyi tam ekran bir örtü olarak görmez, bu yüzden
+ *    arkadaki video / oyun "kapatıldı" sanılıp durdurulmaz (donma sorunu).
+ *
+ * Odak: Pencere varsayılan olarak etkinleşmez (WS_EX_NOACTIVATE). Butonlara
+ * tıklamak oyunu/arka pencereyi öne/arkaya atmaz. Sadece bir yazı alanına
+ * tıklanınca klavye odağı alınır; başka bir uygulamaya tıklanınca bırakılır.
+ */
+
+const DEV_URL = process.argv.includes('--dev') ? 'http://localhost:3000' : null;
+
+let isPassive = null;
+let taskbarTimer = null;
+function setPassiveFocus(passive) {
+  if (!mainWindow || mainWindow.isDestroyed() || isPassive === passive) return;
+  isPassive = passive;
+  mainWindow.setFocusable(!passive);
+  // Windows'ta setFocusable(false) görev çubuğu simgesini de gizler — geri getir.
+  // (Aynı anda çağrılınca kabuk yok sayıyor; kısa bir gecikme gerekiyor.)
+  clearTimeout(taskbarTimer);
+  taskbarTimer = setTimeout(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setSkipTaskbar(false);
+  }, 150);
+}
+
 function createWindow() {
-  const { width, height } = screen.getPrimaryDisplay().bounds;
+  const display = screen.getPrimaryDisplay();
+  let { x, y, width, height } = display.bounds;
 
   mainWindow = new BrowserWindow({
-    width,
-    height,
-    x: 0,
-    y: 0,
+    x, y, width, height,
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
     hasShadow: false,
+    resizable: false,
+    movable: false,
     alwaysOnTop: false,
     skipTaskbar: false,
-    focusable: true,
+    show: false,
     icon: path.join(__dirname, 'public', 'icon.png'),
     webPreferences: {
       nodeIntegration: true,
-      contextIsolation: false
+      contextIsolation: false,
+      backgroundThrottling: false
     }
   });
 
-  mainWindow.loadFile(path.join(__dirname, 'dist', 'index.html'));
+  // Başlangıçta görünmez/tıklanamaz küçük bir bölge; renderer ilk ölçümü gönderince güncellenir.
+  mainWindow.setShape([{ x: 0, y: 0, width: 1, height: 1 }]);
 
-  let lastIgnoreState = true;
-  let ignoreDebounceTimer = null;
+  if (DEV_URL) mainWindow.loadURL(DEV_URL);
+  else mainWindow.loadFile(path.join(__dirname, 'dist', 'index.html'));
 
-  ipcMain.on('set-ignore-mouse', (_, ignore) => {
-    if (!mainWindow || ignore === lastIgnoreState) return;
-    // Debounce: aynı çerçeve içinde birden fazla çağrı gelirse sadece sonuncusu uygulanır
-    clearTimeout(ignoreDebounceTimer);
-    ignoreDebounceTimer = setTimeout(() => {
-      if (!mainWindow) return;
-      lastIgnoreState = ignore;
-      if (ignore) {
-        mainWindow.setIgnoreMouseEvents(true, { forward: true });
-      } else {
-        mainWindow.setIgnoreMouseEvents(false);
-      }
-    }, 16);  // ~1 frame (16ms) bekle, DWM'in önceki composit'i bitirmesine izin ver
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.showInactive();
+    setPassiveFocus(true);
   });
 
-  ipcMain.on('focus-window', () => {
-    if (mainWindow) mainWindow.focus();
+  // ——— Etkileşim bölgesi ———
+  let lastShapeKey = '';
+  ipcMain.on('set-shape', (_, rects) => {
+    if (!mainWindow || mainWindow.isDestroyed() || !Array.isArray(rects)) return;
+    let shape = rects
+      .map(r => ({
+        x: Math.max(0, Math.floor(r.x)),
+        y: Math.max(0, Math.floor(r.y)),
+        width: Math.max(1, Math.ceil(r.w)),
+        height: Math.max(1, Math.ceil(r.h))
+      }))
+      .filter(r => r.x < width && r.y < height);
+    // Boş liste Electron'da "tam dikdörtgen" demek — onun yerine 1px'lik bölge kullan.
+    if (shape.length === 0) shape = [{ x: 0, y: 0, width: 1, height: 1 }];
+    const key = JSON.stringify(shape);
+    if (key === lastShapeKey) return;
+    lastShapeKey = key;
+    mainWindow.setShape(shape);
   });
 
+  // Oyun tam ekrana geçerken çözünürlüğü değiştirebilir → pencereyi yeni ekrana uydur
+  const onDisplayChange = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    ({ x, y, width, height } = screen.getPrimaryDisplay().bounds);
+    mainWindow.setBounds({ x, y, width, height });
+  };
+  screen.on('display-metrics-changed', onDisplayChange);
+  screen.on('display-removed', onDisplayChange);
+  mainWindow.once('closed', () => {
+    screen.off('display-metrics-changed', onDisplayChange);
+    screen.off('display-removed', onDisplayChange);
+  });
+
+  // ——— Odak yönetimi ———
+  ipcMain.on('request-focus', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    setPassiveFocus(false);
+    mainWindow.focus();
+  });
+  // Not: blur() Windows'ta pencereyi z-sırasının en altına atar, bu yüzden odak
+  // bilinçli olarak bırakılmaz; kullanıcı başka bir uygulamaya tıklayınca kendiliğinden gider.
+  mainWindow.on('blur', () => setPassiveFocus(true));
+  mainWindow.on('focus', () => { if (mainWindow) mainWindow.flashFrame(false); });
+
+  // ——— Diğer IPC handler'ları ———
   ipcMain.on('set-always-on-top', (_, pin) => {
     if (!mainWindow) return;
-    if (pin) {
-      mainWindow.setAlwaysOnTop(true, 'screen-saver');
-    } else {
-      mainWindow.setAlwaysOnTop(false);
-    }
+    if (pin) mainWindow.setAlwaysOnTop(true, 'screen-saver');
+    else mainWindow.setAlwaysOnTop(false);
   });
 
-  ipcMain.on('close-app', () => {
-    if (!mainWindow) return;
-    mainWindow.close();
-  });
-
-  ipcMain.on('minimize-to-taskbar', () => {
-    if (!mainWindow) return;
-    mainWindow.minimize();
-  });
+  ipcMain.on('close-app', () => { if (mainWindow) mainWindow.close(); });
+  ipcMain.on('minimize-to-taskbar', () => { if (mainWindow) mainWindow.minimize(); });
 
   ipcMain.on('flash-frame', () => {
     if (mainWindow && !mainWindow.isFocused()) mainWindow.flashFrame(true);
   });
 
-  mainWindow.on('focus', () => {
-    if (mainWindow) mainWindow.flashFrame(false);
+  // Görev çubuğu simgesinde okunmamış mesaj rozeti (renderer'da çizilen PNG dataURL)
+  ipcMain.on('set-unread-badge', (_, payload) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!payload || !payload.count) {
+      mainWindow.setOverlayIcon(null, '');
+      return;
+    }
+    const img = nativeImage.createFromDataURL(payload.dataUrl);
+    mainWindow.setOverlayIcon(img, `${payload.count} okunmamış mesaj`);
   });
 
   mainWindow.on('closed', () => {
+    ipcMain.removeAllListeners();
     mainWindow = null;
   });
 }
 
-// Windows'ta şeffaf pencerenin arkasındaki video ve oyunların donmasını engelleyen Chromium optimizasyonları
+// Windows'ta şeffaf pencerenin arkasındaki uygulamaların etkilenmemesi için
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
-// GPU vsync'i devre dışı bırak — Chromium'un frame buffer'ını DWM swap chain'ine bağlamasını engeller
-app.commandLine.appendSwitch('disable-gpu-vsync');
-// Pencere animasyonlarını kapat — DWM recomposition tetiklemesini azaltır
 app.commandLine.appendSwitch('wm-window-animations-disabled');
-// Sıfır-kopya GPU yolunu etkinleştir — CPU↔GPU transferlerini minimize eder
-app.commandLine.appendSwitch('enable-zero-copy');
-// Şeffaf pencere için donanım overlay'ini etkinleştir
-app.commandLine.appendSwitch('enable-features', 'DirectComposition');
+// NOT: 'disable-gpu-vsync' kaldırıldı — vsync kapalıyken Chiclet sınırsız FPS'te
+// çizim yapıp GPU'yu oyun/video ile paylaşırken takılmalara yol açıyordu.
 
-app.whenReady().then(() => {
-  setTimeout(createWindow, 80);
-});
+app.whenReady().then(createWindow);
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

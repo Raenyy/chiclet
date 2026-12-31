@@ -70,13 +70,20 @@ const LOCAL_STORAGE_KEY = 'chiclet_custom_wallpapers_and_themes';
 const ACTIVE_THEME_KEY = 'chiclet_active_theme_id';
 const ACTIVE_THEME_DATA_KEY = 'chiclet_active_theme_data';
 
-// Grup Senkronizasyon Kanalı (Aynı bilgisayardaki pencereler için)
-let syncChannel = null;
-try {
-  if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-    syncChannel = new BroadcastChannel('chiclet_theme_sync_channel');
-  }
-} catch (_) {}
+// Başkasından gelen temadan sadece beklenen alanları al. Duvar kağıdı yalnızca gömülü
+// resim olabilir: dış adres kabul edilirse gönderen kişi IP adresini öğrenebilirdi.
+const THEME_TEXT_FIELDS = ['id', 'name', 'accentColor', 'userBubbleBg', 'userBubbleEnd', 'aiBubbleBg', 'textColor'];
+function sanitizeTheme(raw) {
+  if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') return null;
+  const theme = {};
+  THEME_TEXT_FIELDS.forEach(k => {
+    if (typeof raw[k] === 'string' && !/url\s*\(/i.test(raw[k])) theme[k] = raw[k].slice(0, 200);
+  });
+  const wp = raw.customWallpaper;
+  theme.customWallpaper = typeof wp === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(wp) ? wp : null;
+  if (raw.isCustom) theme.isCustom = true;
+  return theme;
+}
 
 export function getSavedCustomThemes() {
   try {
@@ -140,17 +147,7 @@ export function broadcastThemeChange(theme, username) {
       saveCustomTheme(theme);
     }
     
-    // 1. Aynı makinedeki pencerelere ilet
-    if (syncChannel) {
-      syncChannel.postMessage({
-        type: 'THEME_CHANGED',
-        theme,
-        user: username || 'Biri',
-        timestamp: Date.now()
-      });
-    }
-
-    // 2. İNTERNET ÜZERİNDEN P2P İLE TÜM BAĞLI BİLGİSAYARLARA İLET
+    // Odadaki herkese ilet
     p2pService.broadcast({
       type: 'THEME_CHANGED',
       theme,
@@ -161,31 +158,16 @@ export function broadcastThemeChange(theme, username) {
 }
 
 export function subscribeToThemeChanges(callback) {
-  const syncHandler = (event) => {
-    if (event.data?.type === 'THEME_CHANGED' && event.data.theme) {
-      callback(event.data.theme, event.data.user);
-    }
-  };
-  if (syncChannel) {
-    syncChannel.addEventListener('message', syncHandler);
-  }
-
-  // P2P üzerinden gelen canlı tema değişikliklerini yakala
-  const unsubP2P = p2pService.onMessage((data) => {
-    if (data?.type === 'THEME_CHANGED' && data.theme) {
-      localStorage.setItem(ACTIVE_THEME_KEY, data.theme.id);
-      localStorage.setItem(ACTIVE_THEME_DATA_KEY, JSON.stringify(data.theme));
-      if (data.theme.customWallpaper) {
-        saveCustomTheme(data.theme);
-      }
-      callback(data.theme, data.user);
-    }
+  // Odadan gelen canlı tema değişikliklerini yakala
+  return p2pService.onMessage((data) => {
+    if (data?.type !== 'THEME_CHANGED') return;
+    const theme = sanitizeTheme(data.theme);
+    if (!theme) return;
+    try {
+      localStorage.setItem(ACTIVE_THEME_KEY, theme.id);
+      localStorage.setItem(ACTIVE_THEME_DATA_KEY, JSON.stringify(theme));
+    } catch (_) {} // depo doluysa tema yine de bu oturumda görünsün
+    if (theme.customWallpaper) saveCustomTheme(theme);
+    callback(theme, String(data.user || 'Biri').slice(0, 32));
   });
-
-  return () => {
-    if (syncChannel) {
-      syncChannel.removeEventListener('message', syncHandler);
-    }
-    unsubP2P();
-  };
 }

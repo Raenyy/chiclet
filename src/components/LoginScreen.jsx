@@ -1,4 +1,5 @@
-﻿import React, { useState, useRef, useCallback } from 'react';
+import ChicletIcon from './ChicletIcon.jsx';
+import React, { useState, useRef, useCallback } from 'react';
 import ginghamBg from '../assets/gingham-bg.png';
 import chicletLogo from '../assets/ChicletLogoNew.jpg';
 
@@ -8,7 +9,6 @@ try { ipcRenderer = window.require('electron').ipcRenderer; } catch (_) {}
 export default function LoginScreen({ onLogin, onOpenThemeStudio, currentTheme, onMinimize }) {
   const [username, setUsername] = useState('');
   const [shake, setShake] = useState(false);
-  const [btnPressed, setBtnPressed] = useState(false);
 
   const [pos, setPos] = useState(() => ({
     x: Math.round(window.innerWidth / 2 - 205),
@@ -25,9 +25,7 @@ export default function LoginScreen({ onLogin, onOpenThemeStudio, currentTheme, 
       setTimeout(() => setShake(false), 500);
       return;
     }
-    setBtnPressed(true);
     setTimeout(() => {
-      setBtnPressed(false);
       onLogin(username.trim());
     }, 200);
   };
@@ -83,14 +81,10 @@ export default function LoginScreen({ onLogin, onOpenThemeStudio, currentTheme, 
           <div style={{ left: 37, top: 10, position: 'absolute', color: 'black', fontSize: 13, fontFamily: 'Poppins', fontWeight: '600', pointerEvents: 'none', userSelect: 'none' }}>Chiclet</div>
 
           {/* Sarı minimize — klasik – işareti */}
-          <button ref={minimizeBtnRef} onClick={handleMinimize} title="Küçült" style={{ width: 26, height: 26, left: 327, top: 7, position: 'absolute', background: '#F7D797', boxShadow: '1px 1px 4px rgba(0,0,0,0.30), 0px 2px 2px rgba(0,0,0,0.25) inset', borderRadius: 8, border: '1px black solid', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, fontSize: 15, fontWeight: '900', lineHeight: 1, color: '#1E1E1E' }}>
-            &#8722;
-          </button>
+          <button className="ck-btn ck-sq ck-yellow" ref={minimizeBtnRef} onClick={handleMinimize} title="Küçült" style={{ left: 327, top: 7, position: 'absolute' }}><ChicletIcon name="kucult" size={18} /></button>
 
           {/* Kırmızı kapat — klasik × işareti */}
-          <button onClick={handleClose} title="Kapat" style={{ width: 26, height: 26, left: 359, top: 7, position: 'absolute', background: '#F19191', boxShadow: '1px 1px 4px rgba(0,0,0,0.30), 0px 1px 3px rgba(0,0,0,0.25) inset', borderRadius: 8, border: '1px black solid', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, fontSize: 13, fontWeight: '700', lineHeight: 1, color: '#1E1E1E' }}>
-            &#10005;
-          </button>
+          <button className="ck-btn ck-sq ck-red" onClick={handleClose} title="Kapat" style={{ left: 359, top: 7, position: 'absolute' }}><ChicletIcon name="cik" size={17} /></button>
         </div>
 
         {/* Ana logo */}
@@ -110,13 +104,11 @@ export default function LoginScreen({ onLogin, onOpenThemeStudio, currentTheme, 
         </div>
 
         {/* Giriş Yap butonu */}
-        <div onClick={handleLogin} onMouseDown={() => setBtnPressed(true)} onMouseUp={() => setBtnPressed(false)} onMouseLeave={() => setBtnPressed(false)} style={{ width: 347, height: 40, left: 31, top: 393, position: 'absolute', background: '#A2E5FF', boxShadow: btnPressed ? '0px 0px 0px rgba(0,0,0,0.40)' : '2px 4px 4px 1px rgba(0,0,0,0.40)', overflow: 'hidden', borderRadius: 10, cursor: 'pointer', transform: btnPressed ? 'scale(0.97) translateY(2px)' : 'scale(1) translateY(0px)', transition: 'transform 0.1s ease, box-shadow 0.1s ease' }}>
-          <div style={{ left: 132, top: 6, position: 'absolute', color: 'black', fontSize: 18, fontFamily: 'Poppins', fontWeight: '600', letterSpacing: 0.36, userSelect: 'none' }}>Giriş Yap</div>
-        </div>
+        <button className="ck-btn ck-blue" onClick={handleLogin} style={{ width: 347, height: 40, left: 31, top: 393, position: 'absolute', borderRadius: 10, fontSize: 18, letterSpacing: 0.36 }}>Giriş Yap</button>
 
         {/* Tema ayarları */}
         <div onClick={onOpenThemeStudio} style={{ left: 119, top: 456, position: 'absolute', color: 'rgba(0,0,0,0.75)', fontSize: 14, fontFamily: 'Poppins', fontWeight: '400', letterSpacing: 0.28, cursor: 'pointer', userSelect: 'none' }}>Tema Ayarları &amp; Kişiselleştir</div>
-        <div onClick={onOpenThemeStudio} style={{ width: 31, height: 31, left: 91, top: 452, position: 'absolute', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18 }}>⚙️</div>
+        <button className="ck-btn ck-sq" onClick={onOpenThemeStudio} title="Tema Ayarları" style={{ left: 86, top: 453, position: 'absolute' }}><ChicletIcon name="tema" size={20} /></button>
       </div>
     </div>
   );

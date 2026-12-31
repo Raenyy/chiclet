@@ -258,3 +258,275 @@ body, html {
   display: inline-block;
   transform-origin: center bottom;
 }
+/* ——— Sürükleme / boyutlandırma ——— */
+/* Sürüklerken imleç her yerde aynı kalsın (grabbing / x-resize) ve animasyon takılmasın */
+body.chiclet-dragging * { cursor: inherit !important; user-select: none !important; }
+body.chiclet-dragging [data-chiclet] { transition: none !important; }
+
+/* Kenar tutamakları: üzerine gelince nereden boyutlandırılacağı görünsün */
+.chiclet-resize { background: transparent; transition: background 0.12s ease; }
+.chiclet-resize:hover,
+body.chiclet-dragging .chiclet-resize:active { background: rgba(91, 200, 245, 0.55); }
+.chiclet-resize-n:hover, .chiclet-resize-n:active { border-radius: 0 0 4px 4px; }
+.chiclet-resize-s:hover, .chiclet-resize-s:active { border-radius: 4px 4px 0 0; }
+.chiclet-resize-ne:hover, .chiclet-resize-nw:hover,
+.chiclet-resize-se:hover, .chiclet-resize-sw:hover { background: rgba(91, 200, 245, 0.7); }
+.chiclet-resize-nw { border-top-left-radius: 16px; }
+.chiclet-resize-ne { border-top-right-radius: 16px; }
+.chiclet-resize-sw { border-bottom-left-radius: 16px; }
+.chiclet-resize-se { border-bottom-right-radius: 16px; }
+
+.chiclet-mini-btn {
+  width: 16px; height: 16px; padding: 0; line-height: 1;
+  background: #F7D797; border: 1px solid #000; border-radius: 5px;
+  font-size: 12px; font-weight: 900; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+
+/* Yazıyor... göstergesi */
+@keyframes chicletTypingDot { 0%, 60%, 100% { opacity: 0.25; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+.chiclet-typing-dot { width: 6px; height: 6px; border-radius: 50%; background: #333; display: inline-block; animation: chicletTypingDot 1.2s infinite; }
+
+/* Yanıtlanabilir mesaj vurgusu */
+.chiclet-msg { transition: transform 0.12s ease; }
+.chiclet-msg:hover .chiclet-reply-hint { opacity: 1; }
+.chiclet-reply-hint { opacity: 0; transition: opacity 0.12s ease; }
+@keyframes chicletFlash { 0% { box-shadow: 0 0 0 3px #5bc8f5; } 100% { box-shadow: 0 0 0 0 transparent; } }
+.chiclet-msg-flash > div:last-child { animation: chicletFlash 1.2s ease-out; }
+
+/* Simge modundayken gelen arama: logo titrer */
+@keyframes chicletEmblemRing {
+  0%, 60%, 100% { rotate: 0deg; }
+  10%, 30%, 50% { rotate: -14deg; }
+  20%, 40% { rotate: 14deg; }
+}
+.chiclet-ringing { animation: chicletEmblemRing 1.1s ease-in-out infinite; }
+
+/* ——— Chiclet düğmeleri: sakız parçası gibi; alt kenarı kalın, basınca eziliyor ——— */
+.ck-btn {
+  --bg: #FFF4F7; --edge: #F0B3C5;
+  position: relative; box-sizing: border-box; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  background: var(--bg); color: #000;
+  border: 1.5px solid #000; border-radius: 8px;
+  padding: 0 0 2px; cursor: pointer; user-select: none;
+  font-family: 'Poppins', sans-serif; font-weight: 600; white-space: nowrap;
+  box-shadow: inset 0 -3px 0 var(--edge), 0 2px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 0.12s cubic-bezier(.3, 1.6, .5, 1), box-shadow 0.12s ease, background 0.12s ease;
+}
+.ck-btn::before {
+  content: ''; position: absolute; top: 2px; left: 4px; width: 6px; height: 2px;
+  border-radius: 2px; background: #fff; pointer-events: none;
+}
+.ck-btn:hover { transform: translateY(-2px); box-shadow: inset 0 -3px 0 var(--edge), 0 4px 5px rgba(0, 0, 0, 0.25); }
+.ck-btn:active { transform: translateY(1px) scale(1.04, 0.92); padding-bottom: 0; box-shadow: inset 0 -1px 0 var(--edge), 0 1px 1px rgba(0, 0, 0, 0.3); }
+.ck-btn:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.ck-btn:disabled { opacity: 0.6; cursor: default; transform: none; }
+.ck-sq { width: 26px; height: 26px; }
+.ck-blue { --bg: #A2E5FF; --edge: #63C4EC; }
+.ck-yellow { --bg: #F7D797; --edge: #DFB259; }
+.ck-red { --bg: #F19191; --edge: #D06467; }
+.ck-off { --bg: #FFD3D6; --edge: #EE9AA2; }
+
+/* ——— Chiclet simgeleri ——— */
+.ck-ic {
+  --a: #FB9BBB; --b: #63CDF5; --c: #FFD76A; --r: #F0566B; --g: #7FDC9B; --hi: #fff; --ink: #000;
+  display: block; flex-shrink: 0; overflow: visible; pointer-events: none;
+}
+.ck-ic .ln { fill: none; stroke: var(--ink); stroke-width: 2.3; stroke-linejoin: round; stroke-linecap: round; }
+.ck-ic .gl { fill: none; stroke: var(--hi); stroke-width: 1.9; stroke-linecap: round; }
+.ck-ic g, .ck-ic .wave, .ck-ic .eye, .ck-ic .balls circle { transform-box: fill-box; transform-origin: center; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ck-btn:hover .hs, .ck-btn:hover .ant { animation: ckRing .16s 5 alternate; }
+  .ck-btn:hover .wave { animation: ckWave .5s 2; }
+  .ck-btn:hover .reel { animation: ckSpin .8s cubic-bezier(.4, 0, .2, 1); }
+  .ck-btn:hover .horn { animation: ckHorn .25s 3 alternate; }
+  .ck-btn:hover :is(.head, .cup1, .cup2, .iris, .sun), .ck-btn:hover:is(.ck-red, .ck-yellow) :is(.ck-x, .ck-mini) { animation: ckSquash .2s 4 alternate; }
+  .ck-btn:hover .cd { animation: ckCandy .55s cubic-bezier(.3, 1.7, .5, 1); }
+  .ck-btn:hover .balls circle { animation: ckBalls .3s 3 alternate; }
+  .ck-btn:hover .balls circle:nth-child(2n) { animation-delay: .09s; }
+  .ck-btn:hover .pp { animation: ckPin .35s cubic-bezier(.3, 0, .4, 1.6); }
+  .ck-btn:hover .bub { animation: ckBubble .9s; }
+  .ck-btn:hover :is(.ck-burst, .ck-spark, .lens) { animation: ckWiggle .5s cubic-bezier(.3, 1.8, .5, 1); }
+  .ck-btn:hover .pl { animation: ckPlane .55s; }
+  .ck-btn:hover .back { animation: ckBack .4s; }
+  .ck-btn:hover .dz { animation: ckDice .6s cubic-bezier(.3, 1.4, .5, 1); }
+  .ck-btn:hover .ck-save .ar { animation: ckDrop .4s 2; }
+  .ck-btn:hover .ck-load .ar { animation: ckDrop .4s 2 reverse; }
+  .ck-btn:hover .ck-door .ar { animation: ckDoor .35s 2 alternate; }
+  .ck-btn:hover .off { animation: ckOff .45s cubic-bezier(.3, 2, .5, 1); }
+  .ck-btn:hover .on { animation: ckOff .45s reverse; }
+  .ck-btn:hover :is(.m1, .m2) { animation: ckHop .32s; }
+  .ck-btn:hover .m2 { animation-delay: .1s; }
+  .ck-btn:hover .eye { animation: ckBlink .25s 2; }
+  .ck-btn:hover .cr { animation: ckScribble .25s 4 alternate; }
+  .ck-btn:hover .lid { animation: ckLid .4s; }
+  .ck-btn:hover .un { animation: ckUndo .4s; }
+  .ck-btn:hover .ck-left { animation: ckLeft .3s 2 alternate; }
+  .ck-btn:hover :is(.ck-up, .ck-plus) { animation: ckHopSm .32s; }
+  .ck-btn .slash { animation: ckSlash .25s; }
+}
+@keyframes ckRing { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
+@keyframes ckWave { from { opacity: 0; transform: scale(.6); } }
+@keyframes ckSpin { to { transform: rotate(360deg); } }
+@keyframes ckHorn { to { transform: translateX(1.6px) scaleX(1.1); } }
+@keyframes ckSquash { to { transform: scale(1.13, .9); } }
+@keyframes ckCandy { 35% { transform: rotate(-24deg) scale(1.08); } 70% { transform: rotate(16deg); } }
+@keyframes ckBalls { to { transform: translateY(-2.5px); } }
+@keyframes ckPin { 40% { transform: translateY(-6px); } }
+@keyframes ckBubble { 0% { transform: scale(.3); } 70% { transform: scale(1.5); } 80% { transform: scale(0); } 100% { transform: scale(1); } }
+@keyframes ckWiggle { 50% { transform: rotate(18deg) scale(1.15); } }
+@keyframes ckPlane { 45% { transform: translate(14px, -14px); opacity: 0; } 46% { transform: translate(-14px, 14px); opacity: 0; } 100% { opacity: 1; } }
+@keyframes ckBack { 50% { transform: translate(3px, -3px) rotate(5deg); } }
+@keyframes ckDice { 40% { transform: translateY(-5px) rotate(180deg); } 100% { transform: rotate(360deg); } }
+@keyframes ckDrop { from { transform: translateY(-4px); } }
+@keyframes ckDoor { to { transform: translateX(4px); } }
+@keyframes ckOff { 50% { transform: translate(4px, -3px) rotate(9deg); } }
+@keyframes ckHop { 50% { transform: translateY(-5px); } }
+@keyframes ckHopSm { 50% { transform: translateY(-3px); } }
+@keyframes ckBlink { 50% { transform: scaleY(.1); } }
+@keyframes ckScribble { to { transform: translate(-2.5px, 2px) rotate(-6deg); } }
+@keyframes ckLid { 50% { transform: translateY(-4px) rotate(-14deg); } }
+@keyframes ckUndo { 50% { transform: translateX(-3px) rotate(-20deg); } }
+@keyframes ckLeft { to { transform: translateX(-3px); } }
+@keyframes ckSlash { from { transform: scale(0); } }
+
+/* ——— Chiclet çıkartmaları (çizimler src/data/stickers.js) ——— */
+.cs { display: block; overflow: visible; stroke-linecap: round; stroke-linejoin: round; }
+.cs-flash, .cs-splat, .cs-gum, .cs-ember, .cs-fall { opacity: 0; }
+.cs:not(.cs-play) .cs-flash { opacity: 1; }
+.cs-play .cs-blink { animation: csBlink 3.4s infinite; }
+.cs-play .cs-tail { animation: csTail 1.1s ease-in-out infinite alternate; }
+.cs-play .cs-bob { animation: csBob .6s ease-in-out infinite alternate; }
+/* dans */
+.cs-play .cs-sway { animation: csSway 2.4s ease-in-out infinite; }
+.cs-play .cs-swayh { animation: csSwayHead 2.4s ease-in-out infinite; }
+.cs-play .cs-beat { animation: csBeat 2.4s ease-in-out infinite; }
+.cs-play .cs-wig { animation: csWig 1.2s ease-in-out infinite; }
+.cs-play .cs-late { animation-delay: -1.2s; }
+.cs-play .cs-wig.cs-late { animation-delay: -.6s; }
+/* konfeti */
+.cs-play .cs-flash { animation: csFlash 2.6s infinite; }
+.cs-play .cs-recoil { animation: csRecoil 2.6s infinite; }
+.cs-play .cs-pop { animation: csPop 2.6s infinite; }
+.cs-play .cs-bit { animation: csBit 2.6s cubic-bezier(.1, .7, .3, 1) infinite; }
+/* taht */
+.cs-play .cs-flame { animation: csFlame .7s ease-in-out infinite alternate; }
+.cs-play .cs-glow { animation: csGlow 1.8s ease-in-out infinite; }
+.cs-play .cs-ember { animation: csEmber 1.8s linear infinite; }
+/* müzik */
+.cs-play .cs-nod { animation: csNod .56s cubic-bezier(.4, 0, .3, 1) infinite alternate; }
+.cs-play .cs-strum { animation: csStrum .28s ease-in-out infinite alternate; }
+.cs-play .cs-rise { animation: csRise 2.24s ease-in-out infinite; }
+.cs-play .cs-rise.cs-late { animation-delay: -1.12s; }
+.cs-play .cs-tw { animation: csTwinkle 1.12s ease-in-out infinite alternate; }
+.cs-play .cs-tw.cs-late { animation-delay: -1.12s; }
+/* çayır */
+.cs-play .cs-cloud { animation: csCloud 14s linear infinite; }
+.cs-play .cs-cloud.cs-slow { animation-duration: 22s; }
+.cs-play .cs-grass { animation: csGrass 1.5s ease-in-out infinite alternate; }
+.cs-play .cs-breath { animation: csBreath 1.7s ease-in-out infinite alternate; }
+.cs-play .cs-doze { animation: csDoze 1.7s ease-in-out infinite alternate; }
+.cs-play .cs-drift { animation: csDrift 5s linear infinite; }
+/* yıldız */
+.cs-play .cs-spin { animation: csSpin 3.6s cubic-bezier(.6, -.25, .3, 1.2) infinite; }
+.cs-play .cs-glow2 { animation: csGlow2 .5s ease-in-out infinite alternate; }
+.cs-play .cs-orbit { animation: csOrbit 7.2s linear infinite; }
+/* maytap */
+.cs-play .cs-fa { animation: csSparkA .36s steps(3) infinite; }
+.cs-play .cs-fb { animation: csSparkB .3s steps(3) infinite; }
+.cs-play .cs-hot { animation: csGlow2 .18s ease-in-out infinite alternate; }
+.cs-play .cs-fall { animation: csFall 1.1s ease-in infinite; }
+.cs-play .cs-boom { animation: csBoom 2.4s ease-out infinite; }
+.cs-play .cs-laugh { animation: csLaugh .3s ease-in-out infinite alternate; }
+.cs-play .cs-wave { animation: csWave 1.2s ease-in-out infinite alternate; }
+/* beyin */
+.cs-play .cs-throw { animation: csThrow 2.2s infinite; }
+.cs-play .cs-brain { animation: csBrain 2.2s infinite; }
+.cs-play .cs-swish { animation: csSwish 2.2s infinite; }
+.cs-play .cs-lean { animation: csLean 2.2s infinite; }
+/* sakız */
+.cs-play .cs-bubble { animation: csBubble 3.2s infinite; }
+.cs-play .cs-splat { animation: csSplat 3.2s infinite; }
+.cs-play .cs-gum { animation: csGum 3.2s infinite; }
+/* gökkuşağı */
+.cs-play .cs-ray { animation: csOrbit 26s linear infinite reverse; }
+.cs-play .cs-ray.cs-ters { animation: csOrbit 40s linear infinite; }
+.cs-play .cs-parla { animation: csParla 1.8s ease-in-out infinite alternate; }
+.cs-play .cs-suz { animation: csSuz 6s ease-in-out infinite alternate; }
+.cs-play .cs-suz.cs-late { animation-delay: -3s; }
+.cs-play .cs-yuz { animation: csYuz 3.4s ease-in-out infinite alternate; }
+.cs-play .cs-yuz.cs-ters { animation-name: csYuzTers; }
+.cs-play .cs-nefes { animation: csBob 1.6s ease-in-out infinite alternate; }
+/* meow */
+.cs-play .cs-disko { animation: csDisko 1s steps(10) infinite; }
+.cs-play .cs-pat { animation: csPat .9s ease-in-out infinite alternate; }
+.cs-play .cs-pat.cs-late { animation-delay: -.9s; }
+.cs-play .cs-merak { animation: csMerak 2.8s ease-in-out infinite; }
+/* hayal */
+.cs-play .cs-hayal { animation: csHayal 6s ease-in-out infinite; }
+.cs-play .cs-kendi { animation: csKendi 6s infinite; }
+/* dünya */
+.cs-play .cs-don { animation: csOrbit 14s linear infinite reverse; }
+.cs-play .cs-yalar { animation: csYalar .9s ease-in-out infinite alternate; }
+.cs-play .cs-dil { animation: csDil .9s ease-in-out infinite alternate; }
+
+@keyframes csBlink { 0%, 92%, 100% { transform: none; } 96% { transform: scaleY(.08); } }
+@keyframes csTail { from { transform: rotate(-9deg); } to { transform: rotate(13deg); } }
+@keyframes csBob { to { transform: scale(1.02, .97); } }
+@keyframes csSway { 0%, 100% { transform: rotate(-12deg); } 10%, 30% { transform: rotate(-12deg) scale(1.03, .95); } 20%, 42% { transform: rotate(-12deg); } 52% { transform: rotate(13deg); } 62%, 82% { transform: rotate(13deg) scale(1.03, .95); } 72%, 92% { transform: rotate(13deg); } }
+@keyframes csSwayHead { 0%, 42%, 100% { transform: rotate(-5deg); } 54%, 92% { transform: rotate(8deg); } }
+@keyframes csBeat { 0%, 46%, 100% { transform: scale(1.22); } 12%, 32% { transform: scale(1.08); } 22% { transform: scale(1.26); } 56%, 92% { transform: scale(.82); } }
+@keyframes csWig { 0%, 100% { transform: rotate(-9deg); } 50% { transform: rotate(9deg) translateY(-3px); } }
+@keyframes csFlash { 0%, 13% { opacity: 0; transform: scale(.3) rotate(0); } 15% { opacity: 1; transform: scale(1.35) rotate(12deg); } 24% { opacity: 1; transform: scale(1) rotate(20deg); } 32%, 100% { opacity: 0; transform: scale(.5) rotate(30deg); } }
+@keyframes csRecoil { 0%, 100% { transform: none; } 11% { transform: rotate(-4deg) scale(1.03, .96); } 16% { transform: rotate(9deg) translateX(6px); } 34% { transform: rotate(-2deg); } 46% { transform: none; } }
+@keyframes csPop { 0%, 13%, 40%, 100% { transform: none; } 6%, 10% { transform: rotate(-4deg); } 16% { transform: translate(7px, 4px) rotate(10deg); } }
+@keyframes csBit { 0%, 14% { transform: translate(var(--dx), var(--dy)) scale(0); opacity: 1; animation-timing-function: cubic-bezier(.1, .8, .3, 1); } 50% { transform: rotate(calc(var(--r) * .7)) scale(1.15); opacity: 1; animation-timing-function: ease-in; } 88% { opacity: 1; } 96%, 100% { transform: translateY(26px) rotate(var(--r)); opacity: 0; } }
+@keyframes csFlame { from { transform: scale(1.05, .86) skewX(5deg); } to { transform: scale(.93, 1.14) skewX(-6deg); } }
+@keyframes csGlow { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes csEmber { from { opacity: 0; transform: translateY(50px); } 25% { opacity: 1; } to { opacity: 0; transform: translate(8px, -14px) scale(.4); } }
+@keyframes csNod { from { transform: rotate(-8deg) translateY(-4px); } to { transform: rotate(9deg) translateY(8px); } }
+@keyframes csStrum { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+@keyframes csRise { 0% { transform: translate(-6px, 14px) rotate(-10deg) scale(.6); opacity: 0; } 25%, 70% { opacity: 1; } 50% { transform: rotate(8deg); } 100% { transform: translate(4px, -16px) rotate(-6deg); opacity: 0; } }
+@keyframes csTwinkle { from { transform: scale(.72) rotate(-8deg); } to { transform: scale(1.18) rotate(8deg); } }
+@keyframes csCloud { to { transform: translateX(200px); } }
+@keyframes csGrass { from { transform: rotate(-9deg); } to { transform: rotate(13deg); } }
+@keyframes csBreath { to { transform: scale(1.01, 1.07); } }
+@keyframes csDoze { to { transform: translateY(-2px) rotate(-2deg); } }
+@keyframes csDrift { 0% { transform: translate(-40px, 8px); opacity: 0; } 20%, 80% { opacity: 1; } 50% { transform: translate(10px, -8px); } 100% { transform: translate(60px, 4px); opacity: 0; } }
+@keyframes csSpin { 0%, 12% { transform: none; } 78%, 100% { transform: rotate(360deg); } }
+@keyframes csGlow2 { from { transform: scale(.95); } to { transform: scale(1.08); } }
+@keyframes csOrbit { to { transform: rotate(-360deg); } }
+@keyframes csSparkA { from { transform: rotate(0) scale(.85); } to { transform: rotate(40deg) scale(1.2); } }
+@keyframes csSparkB { from { transform: rotate(20deg) scale(1.3); } to { transform: rotate(-16deg) scale(.8); } }
+@keyframes csFall { 0% { transform: translateY(-14px); opacity: 1; } 100% { transform: translateY(34px) scale(.4); opacity: 0; } }
+@keyframes csBoom { 0% { transform: scale(0); opacity: 1; } 45% { transform: scale(1.1); opacity: 1; } 80%, 100% { transform: scale(1.2) translateY(3px); opacity: 0; } }
+@keyframes csLaugh { from { transform: rotate(-2deg); } to { transform: rotate(3deg) translateY(-3px); } }
+@keyframes csWave { from { transform: rotate(-5deg); } to { transform: rotate(6deg); } }
+@keyframes csThrow { 0%, 100% { transform: rotate(-62deg); } 20% { transform: rotate(-74deg); animation-timing-function: cubic-bezier(.5, 0, .2, 1.4); } 32%, 66% { transform: rotate(10deg); } 84% { transform: rotate(-62deg); } }
+@keyframes csBrain { 0%, 100% { opacity: 1; transform: translate(16px, 82px) scale(.62) rotate(-20deg); } 20% { opacity: 1; transform: translate(17px, 97px) scale(.62) rotate(-30deg); animation-timing-function: cubic-bezier(.2, .8, .4, 1); } 44% { opacity: 1; transform: rotate(200deg); animation-timing-function: linear; } 62% { opacity: 1; transform: translate(-3px, 2px) rotate(330deg); } 74% { opacity: 0; transform: translate(-60px, -30px) rotate(480deg) scale(.6); } 75%, 84% { opacity: 0; transform: translate(16px, 82px) scale(0) rotate(-20deg); } 94% { opacity: 1; transform: translate(16px, 82px) scale(.74) rotate(-20deg); } }
+@keyframes csSwish { 0%, 26% { opacity: 0; transform: scale(.7); } 34%, 54% { opacity: 1; transform: none; } 64%, 100% { opacity: 0; transform: translate(-6px, -6px); } }
+@keyframes csLean { 0%, 100% { transform: none; } 20% { transform: rotate(5deg) scale(1.02, .97); } 34% { transform: rotate(-6deg); } 60% { transform: none; } }
+@keyframes csBubble { 0%, 6% { transform: scale(.12); } 22% { transform: scale(.45); } 28% { transform: scale(.4); } 46% { transform: scale(.85); } 52% { transform: scale(.8); } 66% { transform: scale(1.35); } 70% { transform: scale(1.42, 1.36); opacity: 1; } 71%, 97% { transform: scale(1.7); opacity: 0; } 98% { transform: scale(0); opacity: 0; } 100% { transform: scale(.12); opacity: 1; } }
+@keyframes csSplat { 0%, 70% { opacity: 0; transform: scale(.3); } 72% { opacity: 1; transform: scale(1.25) rotate(8deg); } 84% { opacity: 1; transform: scale(1); } 92%, 100% { opacity: 0; transform: scale(.7); } }
+@keyframes csGum { 0%, 71% { opacity: 0; transform: scale(.8); } 72% { opacity: 1; transform: scale(1.15); } 80%, 94% { opacity: 1; transform: none; } 99%, 100% { opacity: 0; transform: scale(.2); } }
+@keyframes csParla { from { transform: scale(.82); opacity: .6; } to { transform: scale(1.12); opacity: .92; } }
+@keyframes csSuz { from { transform: translateX(-9px); } to { transform: translateX(10px); } }
+@keyframes csYuz { from { transform: translate(-7px, 2px); } to { transform: translate(4px, -2px); } }
+@keyframes csYuzTers { from { transform: translate(7px, -1px); } to { transform: translate(-4px, 2px); } }
+@keyframes csDisko { to { transform: translateY(-488px); } }
+@keyframes csPat { from { transform: rotate(-4deg); } to { transform: rotate(5deg); } }
+@keyframes csMerak { 0%, 30%, 100% { transform: rotate(-3deg); } 45%, 80% { transform: rotate(9deg); } }
+@keyframes csHayal { 0%, 4% { opacity: 0; transform: scale(.86) translateY(8px); } 26%, 86% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; transform: scale(1.06); } }
+@keyframes csKendi { 0%, 40% { opacity: 0; transform: translateY(16px) scale(.7); animation-timing-function: cubic-bezier(.3, 1.5, .5, 1); } 54%, 88% { opacity: 1; transform: none; } 97%, 100% { opacity: 0; transform: translateY(6px); } }
+@keyframes csYalar { from { transform: translateY(-2px) rotate(-2deg); } to { transform: translateY(3px) rotate(3deg); } }
+@keyframes csDil { from { transform: scaleY(.72); } to { transform: scaleY(1.12) skewX(-6deg); } }
+@media (prefers-reduced-motion: reduce) { .cs-play * { animation: none !important; } }
+.cs-pick { display: grid; place-items: center; padding: 3px; background: transparent; border: 2px solid transparent; border-radius: 12px; cursor: pointer; transition: transform .12s, background .12s; }
+.cs-pick:hover, .cs-pick:focus-visible { background: #fecdd6; border-color: #000; outline: none; }
+.cs-pick:active { transform: scale(.92); }
+
+.cs-panel::-webkit-scrollbar { width: 8px; }
+.cs-panel::-webkit-scrollbar-track { background: transparent; margin: 8px 0; }
+.cs-panel::-webkit-scrollbar-thumb { background: #F3A6BA; border: 1.5px solid #000; border-radius: 6px; }
